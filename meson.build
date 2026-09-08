@@ -1,5 +1,5 @@
 project(
-  'skippy-xd', 'c',
+  'skippy-xd-em', 'c',
   version: files('version.txt'),
   meson_version: '>= 1.1.0',
   default_options: [
@@ -99,7 +99,7 @@ executable(
     xft_dep,
     xrender_dep,
   ],
-  c_args: [ '-DSKIPPYXD_VERSION="' + meson.project_version() + '"' ],
+  c_args: [ '-DSKIPPYXDEM_VERSION="' + meson.project_version() + '"' ],
   install: true,
 )
 
@@ -130,14 +130,14 @@ config_tests = executable(
 test('config', config_tests)
 
 install_data(
-  sources: ['skippy-xd.rc'],
-  rename: ['skippy-xd.rc'],
+  sources: ['skippy-xd-em.rc'],
+  rename: ['skippy-xd-em.rc'],
   install_dir: get_option('sysconfdir') / 'xdg',
 )
 
 configure_file(
-  input: 'skippy-xd.1.in',
-  output: 'skippy-xd.1',
+  input: 'skippy-xd-em.1.in',
+  output: 'skippy-xd-em.1',
   configuration: {
     'VERSION': meson.project_version(),
   },

@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *
@@ -1269,7 +1269,7 @@ init_paging_layout(MainWin *mw, enum layoutmode layout, Window leader)
 
 			{
 				unsigned char *str = wm_get_desktop_name(mw->ps, desktop_idx);
-				char *str1 = "skippy-xd page ";
+				char *str1 = "skippy-xd-em page ";
 				char *str2 = malloc(sizeof(char)
 						* (strlen(str1) + strlen((char*) str) + 1));
 				strcpy(str2, str1);
@@ -1999,7 +1999,7 @@ mainloop(session_t *ps, bool activate_on_start) {
 			if (mw->client_to_focus) {
 				if (focus != mw->window
 				 && focus != mw->client_to_focus->mini.window) {
-					printfdf(false, "(): skippy-xd focus stolen... take back focus");
+					printfdf(false, "(): skippy-xd-em focus stolen... take back focus");
 					XSetInputFocus(ps->dpy, mw->window, RevertToParent, CurrentTime);
 					mw->client_to_focus->focused = true;
 					clientwin_render(mw->client_to_focus);
@@ -2007,7 +2007,7 @@ mainloop(session_t *ps, bool activate_on_start) {
 			}
 			else {
 				if (focus != mw->window) {
-					printfdf(false, "(): skippy-xd focus stolen... take back focus");
+					printfdf(false, "(): skippy-xd-em focus stolen... take back focus");
 					XSetInputFocus(ps->dpy, mw->window, RevertToParent, CurrentTime);
 				}
 			}
@@ -2397,14 +2397,14 @@ xerror(Display *dpy, XErrorEvent *ev) {
 	return 0;
 }
 
-#ifndef SKIPPYXD_VERSION
-#define SKIPPYXD_VERSION "unknown"
+#ifndef SKIPPYXDEM_VERSION
+#define SKIPPYXDEM_VERSION "unknown"
 #endif
 
 static void
 show_help() {
-	fputs("skippy-xd " SKIPPYXD_VERSION "\n"
-			"Usage: skippy-xd [command]\n\n"
+	fputs("skippy-xd-em " SKIPPYXDEM_VERSION "\n"
+			"Usage: skippy-xd-em [command]\n\n"
 			"The available commands are:\n"
 			"\n"
 			"  [no command]        - activate expose once without daemon.\n"
@@ -2416,7 +2416,7 @@ show_help() {
 			"  --config-reload     - reload configuration file without changing path.\n"
 			"\n"
 			"  --start-daemon      - run as daemon mode.\n"
-			"  --stop-daemon       - terminate skippy-xd daemon.\n"
+			"  --stop-daemon       - terminate skippy-xd-em daemon.\n"
 			"\n"
 			"  --switch            - connect to daemon and activate switch.\n"
 			"  --expose            - connect to daemon and activate expose.\n"
@@ -2502,30 +2502,50 @@ fexists(const char *path) {
  * @brief Find path to configuration file.
  */
 static inline char *
+get_cfg_path_in_dir(const char *dir, const char *preferred_suffix,
+		const char *legacy_suffix) {
+	char *path = mstrjoin(dir, preferred_suffix);
+	if (fexists(path))
+		return path;
+	free(path);
+
+	path = mstrjoin(dir, legacy_suffix);
+	if (fexists(path))
+		return path;
+	free(path);
+
+	return NULL;
+}
+
+static inline char *
 get_cfg_path(void) {
-	static const char *PATH_CONFIG_HOME_SUFFIX = "/skippy-xd/skippy-xd.rc";
 	static const char *PATH_CONFIG_HOME = "/.config";
-	static const char *PATH_CONFIG_SYS_SUFFIX = "/skippy-xd.rc";
 	static const char *PATH_CONFIG_SYS = "/etc/xdg";
+	static const char *PATH_CONFIG_HOME_SUFFIX =
+			"/skippy-xd-em/skippy-xd-em.rc";
+	static const char *PATH_CONFIG_HOME_SUFFIX_LEGACY =
+			"/skippy-xd/skippy-xd.rc";
+	static const char *PATH_CONFIG_SYS_SUFFIX = "/skippy-xd-em.rc";
+	static const char *PATH_CONFIG_SYS_SUFFIX_LEGACY = "/skippy-xd.rc";
 
 	char *path = NULL;
 	const char *dir = NULL;
 
 	// Check $XDG_CONFIG_HOME
 	if ((dir = getenv("XDG_CONFIG_HOME")) && strlen(dir)) {
-		path = mstrjoin(dir, PATH_CONFIG_HOME_SUFFIX);
-		if (fexists(path))
-			goto get_cfg_path_found;
-		free(path);
-		path = NULL;
+		path = get_cfg_path_in_dir(dir, PATH_CONFIG_HOME_SUFFIX,
+				PATH_CONFIG_HOME_SUFFIX_LEGACY);
+		if (path)
+			return path;
 	}
 	// Check ~/.config
 	if ((dir = getenv("HOME")) && strlen(dir)) {
-		path = mstrjoin3(dir, PATH_CONFIG_HOME, PATH_CONFIG_HOME_SUFFIX);
-		if (fexists(path))
-			goto get_cfg_path_found;
-		free(path);
-		path = NULL;
+		char *config_home = mstrjoin(dir, PATH_CONFIG_HOME);
+		path = get_cfg_path_in_dir(config_home, PATH_CONFIG_HOME_SUFFIX,
+				PATH_CONFIG_HOME_SUFFIX_LEGACY);
+		free(config_home);
+		if (path)
+			return path;
 	}
 
 	// Look in env $XDG_CONFIG_DIRS
@@ -2534,33 +2554,20 @@ get_cfg_path(void) {
 		char *dir_free = mstrdup(dir);
 		char *part = strtok(dir_free, ":");
 		while (part) {
-			path = mstrjoin(part, PATH_CONFIG_SYS_SUFFIX);
-			if (fexists(path))
-			{
+			path = get_cfg_path_in_dir(part, PATH_CONFIG_SYS_SUFFIX,
+					PATH_CONFIG_SYS_SUFFIX_LEGACY);
+			if (path) {
 				free(dir_free);
-				goto get_cfg_path_found;
+				return path;
 			}
-			free(path);
-			path = NULL;
 			part = strtok(NULL, ":");
 		}
 		free(dir_free);
 	}
 
 	// Use the default location if env var not set
-	{
-		dir = PATH_CONFIG_SYS;
-		path = mstrjoin(dir, PATH_CONFIG_SYS_SUFFIX);
-		if (fexists(path))
-			goto get_cfg_path_found;
-		free(path);
-		path = NULL;
-	}
-
-	return NULL;
-
-get_cfg_path_found:
-	return path;
+	return get_cfg_path_in_dir(PATH_CONFIG_SYS, PATH_CONFIG_SYS_SUFFIX,
+			PATH_CONFIG_SYS_SUFFIX_LEGACY);
 }
 
 static void
@@ -2855,10 +2862,10 @@ load_config_file(session_t *ps)
 		const char *xev = DisplayString(ps->dpy);
 		pipeStrLen0 += strlen(xev);
 
-		const char * path = config_get(config, "system", "daemonPath", "/tmp/skippy-xd-fifo");
+		const char * path = config_get(config, "system", "daemonPath", "/tmp/skippy-xd-em-fifo");
 		int pipeStrLen1 = pipeStrLen0 + strlen(path);
 
-		const char * path2 = config_get(config, "system", "clientPath", "/tmp/skippy-xd-fofi");
+		const char * path2 = config_get(config, "system", "clientPath", "/tmp/skippy-xd-em-fofi");
 		int pipeStrLen2 = pipeStrLen0 + strlen(path2);
 
 		char * pipePath = allocchk(malloc((size_t)pipeStrLen1));

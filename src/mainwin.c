@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *
@@ -111,7 +111,7 @@ mainwin_create(session_t *ps) {
 	if (!mw->window)
 		goto mainwin_create_err;
 
-	wm_wid_set_info(ps, mw->window, "skippy-xd fullscreen window", None);
+	wm_wid_set_info(ps, mw->window, "skippy-xd-em fullscreen window", None);
 
 	mainwin_create_pixmap(mw);
 

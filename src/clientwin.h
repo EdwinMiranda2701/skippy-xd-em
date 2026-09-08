@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *

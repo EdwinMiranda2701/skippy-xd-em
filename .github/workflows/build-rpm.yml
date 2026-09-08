@@ -40,10 +40,10 @@ jobs:
       - name: Create source tarball
         run: |
           VERSION=${{ steps.version.outputs.version }}
-          mkdir -p /tmp/skippy-xd-$VERSION
-          cp -r . /tmp/skippy-xd-$VERSION/
-          tar -czf ~/rpmbuild/SOURCES/skippy-xd-$VERSION.tar.gz \
-            -C /tmp skippy-xd-$VERSION/
+          mkdir -p /tmp/skippy-xd-em-$VERSION
+          cp -r . /tmp/skippy-xd-em-$VERSION/
+          tar -czf ~/rpmbuild/SOURCES/skippy-xd-em-$VERSION.tar.gz \
+            -C /tmp skippy-xd-em-$VERSION/
 
       - name: Prepare spec file
         run: |
@@ -52,11 +52,11 @@ jobs:
           sed \
             -e "s/VERSION_PLACEHOLDER/$VERSION/g" \
             -e "s/\$(date '+%a %b %d %Y')/$DATE/g" \
-            Packaging/RPM/skippy-xd.spec > ~/rpmbuild/SPECS/skippy-xd.spec
+            Packaging/RPM/skippy-xd-em.spec > ~/rpmbuild/SPECS/skippy-xd-em.spec
 
       - name: Build RPM
         run: |
-          rpmbuild -bb ~/rpmbuild/SPECS/skippy-xd.spec
+          rpmbuild -bb ~/rpmbuild/SPECS/skippy-xd-em.spec
 
       - name: Find built RPM
         id: find_rpm
@@ -68,7 +68,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skippy-xd-${{ steps.version.outputs.version }}-fedora
+          name: skippy-xd-em-${{ steps.version.outputs.version }}-fedora
           path: ${{ steps.find_rpm.outputs.rpm_path }}
           if-no-files-found: error
 

@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *
@@ -94,7 +94,7 @@ tooltip_create(MainWin *mw) {
 		tooltip_destroy(tt);
 		return 0;
 	}
-	wm_wid_set_info(ps, tt->window, "skippy-xd label", _NET_WM_WINDOW_TYPE_TOOLTIP);
+	wm_wid_set_info(ps, tt->window, "skippy-xd-em label", _NET_WM_WINDOW_TYPE_TOOLTIP);
 
 	tmp = ps->o.tooltip_border;
 	if(! XftColorAllocName(ps->dpy, mw->visual, mw->colormap, tmp, &tt->border))

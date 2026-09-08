@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *
@@ -146,7 +146,7 @@ clientwin_create(MainWin *mw, Window client) {
 		goto clientwin_create_err;
 
 	{
-		static const char *PREFIX = "skippy-xd preview window ";
+		static const char *PREFIX = "skippy-xd-em preview window ";
 		const int len = strlen(PREFIX) + 20;
 		char *str = allocchk(malloc(len));
 		snprintf(str, len, "%s%#010lx", PREFIX, cw->src.window);

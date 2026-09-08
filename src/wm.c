@@ -1,4 +1,4 @@
-/* Skippy-xd
+/* Skippy-xd-em
  *
  * Copyright (C) 2004 Hyriand <hyriand@thegraveyard.org>
  *
@@ -1063,8 +1063,8 @@ wm_wid_set_info(session_t *ps, Window wid, const char *name,
 	// Set window class
 	{
 		XClassHint *classh = allocchk(XAllocClassHint());
-		classh->res_name = "skippy-xd";
-		classh->res_class = "skippy-xd";
+		classh->res_name = "skippy-xd-em";
+		classh->res_class = "skippy-xd-em";
 		XSetClassHint(ps->dpy, wid, classh);
 		XFree(classh);
 	}

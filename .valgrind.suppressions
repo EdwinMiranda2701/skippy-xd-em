@@ -3,15 +3,15 @@
 # ============================================
 #
 #
-# First compile skippy-xd, then launch the executable, and do a test run through valgrind. Something like this:
+# First compile skippy-xd-em, then launch the executable, and do a test run through valgrind. Something like this:
 #
-#   make && valgrind --suppressions=.valgrind.suppressions --leak-check=full ./skippy-xd
+#   meson compile -C build && valgrind --suppressions=.valgrind.suppressions --leak-check=full ./build/skippy-xd-em
 #
 #
 #
 # To generate a supression rule, to ignore, then add it to this file:
 #
-#   make && valgrind --suppressions=.valgrind.suppressions --gen-suppressions=all --leak-check=full ./skippy-xd
+#   meson compile -C build && valgrind --suppressions=.valgrind.suppressions --gen-suppressions=all --leak-check=full ./build/skippy-xd-em
 #
 #
 #
@@ -21,7 +21,7 @@
 
 
 # ============================================
-# skippy-xd supression rules
+# skippy-xd-em supression rules
 
 {
    Because of char* XKeysymToString(), is in some static table of constants, somewhere in Xlib

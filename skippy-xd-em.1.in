@@ -1,14 +1,14 @@
-.TH SKIPPY-XD 1 "skippy-xd @VERSION@" "User Commands"
+.TH SKIPPY-XD-EM 1 "skippy-xd-em @VERSION@" "User Commands"
 .SH NAME
-skippy-xd - lightweight X11 window selector with
+skippy-xd-em - lightweight X11 window selector with
 switch/expose/paging.
 .SH SYNOPSIS
-.B skippy-xd
+.B skippy-xd-em
 .RI [ COMMAND  ]
 .SH DESCRIPTION
-.B skippy-xd
+.B skippy-xd-em
 is a lightweight, window-manager-agnostic window
-selector for the X server. It provides three window 
+selector for the X server. It provides three window
 metaphors: switch (closest to Alt-Tab),
 expose (inspired by macOS), paging
 (overview of virtual desktops). These can be
@@ -28,14 +28,14 @@ Activate expose mode without connecting to any daemon processes.
 .TP
 .SS
 .B --start-daemon
-Start skippy-xd as daemon. The daemon collects live preview
+Start skippy-xd-em as daemon. The daemon collects live preview
 snapshots of windows in the background. These are used for
 unmapped windows: usually windows that are
 minimized or shaded windows, or windows on other virtual desktops.
 .TP
 .SS
 .B --stop-daemon
-Terminate the skippy-xd daemon.
+Terminate the skippy-xd-em daemon.
 .TP
 .B Metaphors
 .TP
@@ -65,12 +65,12 @@ Paging displays overview of all virtual desktops.
 .TP
 .SS
 .B --toggle
-Toggle skippy-xd on/off.
+Toggle skippy-xd-em on/off.
 .TP
 .SS
 .B --pivot
 .I KEY
-Activate skippy-xd via pivot mode with the specified pivot key.
+Activate skippy-xd-em via pivot mode with the specified pivot key.
 For example in Alt-Tab, Alt is the pivot key,
 required to be held for activation. When the pivot
 key is released, the currently highlighted window is
@@ -173,77 +173,85 @@ Display help message.
 Prints detailed debugging logs.
 .TP
 .B Return Value
-Skippy-xd returns values based on whether it is the activating process:
+Skippy-xd-em returns values based on whether it is the activating process:
 .IP
-If the skippy-xd command activated skippy-xd, it is guaranteed to return after the completion of skippy-xd selection, with the window ID (in case of switch and expose) or virtual desktop ID (in case of paging).
+If the skippy-xd-em command activated skippy-xd-em, it is guaranteed to return after the completion of skippy-xd-em selection, with the window ID (in case of switch and expose) or virtual desktop ID (in case of paging).
 .IP
-If the skippy-xd command did not activate skippy-xd, e.g. with toggling off of expose, or --next invocations of switch, then the command will return immediately with -1.
+If the skippy-xd-em command did not activate skippy-xd-em, e.g. with toggling off of expose, or --next invocations of switch, then the command will return immediately with -1.
 .SH FILES
 .TP
-.I ~/.config/skippy-xd/skippy-xd.rc
+.I ~/.config/skippy-xd-em/skippy-xd-em.rc
 User configuration file.
 .TP
-.I /etc/xdg/skippy-xd.rc
+.I /etc/xdg/skippy-xd-em.rc
 System wide configuration file.
+.TP
+.I ~/.config/skippy-xd/skippy-xd.rc
+Legacy user configuration file, used only when no skippy-xd-em configuration
+exists in the same user configuration location.
+.TP
+.I /etc/xdg/skippy-xd.rc
+Legacy system configuration file, used only when no skippy-xd-em
+configuration exists in the same system configuration location.
 .SH EXAMPLES
 .SS Starting the Daemon
 .PP
-skippy-xd --start-daemon
+skippy-xd-em --start-daemon
 .IP
-Starts the skippy-xd daemon in the background.
+Starts the skippy-xd-em daemon in the background.
 .PP
-skippy-xd --start-daemon --config ~/.config/skippy-xd/skippy-xd.rc
+skippy-xd-em --start-daemon --config ~/.config/skippy-xd-em/skippy-xd-em.rc
 .IP
-Starts the skippy-xd daemon in the background
+Starts the skippy-xd-em daemon in the background
 using the specified configuration file.
 .SS Window Switching
 .PP
-skippy-xd --switch --next
+skippy-xd-em --switch --next
 .IP
 Focus on the next window in switch mode.
 .PP
-skippy-xd --switch --prev
+skippy-xd-em --switch --prev
 .IP
 Focus on the previous window in switch mode.
 .SS Expose
 .PP
-skippy-xd --expose
+skippy-xd-em --expose
 .IP
 Show live preview of all windows on the current desktop.
 .SS Paging
 .PP
-skippy-xd --paging
+skippy-xd-em --paging
 .IP
 Display overview of all virtual desktops.
 .SS Filtered Window Selection
 .PP
-skippy-xd --expose --wm-class firefox
+skippy-xd-em --expose --wm-class firefox
 .IP
 Show only Firefox windows in expose mode.
 .PP
-skippy-xd --expose --desktop 1
+skippy-xd-em --expose --desktop 1
 .IP
 Show windows only from desktop 1.
 .SS Additional Examples
 .PP
-skippy-xd --expose --pivot Super_L --next
+skippy-xd-em --expose --pivot Super_L --next
 .IP
 Activate expose via pivot mode with Super_L
 as the pivot key, highlighting the next window.
 .PP
-skippy-xd --expose --desktop -1 --wm-class firefox --wm-status float,maximized_vert --config ~/.config/skippy-xd/other.rc
+skippy-xd-em --expose --desktop -1 --wm-class firefox --wm-status float,maximized_vert --config ~/.config/skippy-xd-em/other.rc
 .IP
 Show Firefox windows from all desktops that are
 floating or vertically maximized, with custom config file.
 .SH COMPATIBILITY
-.B skippy-xd
+.B skippy-xd-em
 works with any X Window Manager and desktop
 environment. See the project wiki for a comprehensive
 compatibility list:
 .IP
 https://github.com/felixfung/skippy-xd/wiki/Adoption
 .SH SUPPORTED IMAGE FORMATS
-.B skippy-xd
+.B skippy-xd-em
 supports the following image formats for icons, backgrounds:
 .IP
 .B PNG
@@ -270,7 +278,7 @@ Configurable invocation, activation, key bindings, behaviour
 .IP "\\(bu" 2
 Scriptable and modular by design
 .SH SEE ALSO
-.B skippy-xd
+.B skippy-xd-em
 can be set up for many advanced customizations and set ups,
 including invocation method, scripting, dashboard set up,
 multimonitor set up, config file options, combination with other apps.
@@ -281,17 +289,17 @@ Wiki: https://github.com/felixfung/skippy-xd/wiki/Advanced-Uses-and-Special-Set-
 .IP
 YouTube: https://www.youtube.com/@skippy-xd
 .SH AUTHORS
-.B skippy-xd
-was originally developed by Hyriand and is currently
-maintained by Felix Fung.
+.B skippy-xd-em
+is maintained by Edwin Miranda. It is derived from skippy-xd,
+originally developed by Hyriand and later maintained by Felix Fung.
 .SH LICENSE
-.B skippy-xd
+.B skippy-xd-em
 is released under the GNU General Public License
 v2.0 or later. See the COPYING file included with
 the distribution for details.
 .SH BUGS
 For bug reports and feature requests, visit:
 .IP
-https://github.com/felixfung/skippy-xd/issues
-https://github.com/felixfung/skippy-xd/discussions
+https://github.com/EdwinMiranda2701/skippy-xd-em/issues
+https://github.com/EdwinMiranda2701/skippy-xd-em/discussions
 .SH VERSION

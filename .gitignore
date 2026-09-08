@@ -11,6 +11,7 @@
 # install-sh
 # missing
 # stamp-h1
+skippy-xd-em
 skippy-xd
 *.o
 build/
@@ -24,6 +25,7 @@ test-progs/
 /core
 /*.core
 oprofile_data/
+skippy-xd-em.plist
 skippy-xd.plist
 callgrind.out.*
 man/*.html
@@ -32,4 +34,6 @@ doxygen/
 /src/backtrace-symbols.[ch]
 
 # User config override
+skippy-xd-em.rc*
+!skippy-xd-em.rc
 skippy-xd.rc*

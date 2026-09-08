@@ -1,11 +1,14 @@
-# Skippy-xd config file
+# Skippy-xd-em config file
 #
-# Skippy-xd searches for this file in these locations,
+# Skippy-xd-em searches for this file in these locations,
 #    According to this order:
-# 1. $XDG_CONFIG_HOME/skippy-xd/skippy-xd.rc
-# 2. $HOME/.config/skippy-xd/skippy-xd.rc
-# 3. $XDG_CONFIG_DIRS/skippy-xd.rc
-# 4. /etc/xdg/skippy-xd.rc
+# 1. $XDG_CONFIG_HOME/skippy-xd-em/skippy-xd-em.rc
+# 2. $HOME/.config/skippy-xd-em/skippy-xd-em.rc
+# 3. $XDG_CONFIG_DIRS/skippy-xd-em.rc
+# 4. /etc/xdg/skippy-xd-em.rc
+#
+# At each location, the matching legacy skippy-xd path is also checked before
+# continuing to the next location.
 #
 # File Syntax:
 # Comments must be on their own seperate lines that start with a #
@@ -22,15 +25,15 @@
 
 # To reload system config options, stop and then start new skippy daemon
 # All other config options can be reloaded on the fly
-# With skippy-xd --config or skippy-xd --config-reload
+# With skippy-xd-em --config or skippy-xd-em --config-reload
 
 [system]
 
 # File path for client-to-daemon communication
-daemonPath = /tmp/skippy-xd-fifo
+daemonPath = /tmp/skippy-xd-em-fifo
 
 # File path for daemon-to-client communication
-clientPath = /tmp/skippy-xd-fofi
+clientPath = /tmp/skippy-xd-em-fofi
 
 # This queries the list of windows
 # Depending on your window manager, you may want to choose between
@@ -39,7 +42,7 @@ clientPath = /tmp/skippy-xd-fofi
 # Try a different option
 clientList = _NET_CLIENT_LIST
 
-# By default skippy-xd asks the WM for windows in stacking order
+# By default skippy-xd-em asks the WM for windows in stacking order
 # (most-recent-use), so windows you've used recently appear first.
 # Enable this to instead order windows by creation time, matching
 # the pre-0.10.7 behavior. Only effective with clientList = _NET_CLIENT_LIST.
@@ -92,7 +95,7 @@ animationDuration = 200
 # Animation refresh rate in fps
 animationRefresh = 60
 
-# Background when skippy-xd is activated
+# Background when skippy-xd-em is activated
 # To display background wallpaper:
 #   background = /home/richard/screenshots/256.png
 # For tinted background:
@@ -164,9 +167,9 @@ font = fixed-11:weight=bold
 
 [bindings]
 
-# When focus is stolen off skippy-xd
-# E.g. a window is newly created during skippy-xd activation
-# Focus back on skippy-xd
+# When focus is stolen off skippy-xd-em
+# E.g. a window is newly created during skippy-xd-em activation
+# Focus back on skippy-xd-em
 enforceFocus = true
 
 # After this time in ms, pivot "locks" into toggle mode

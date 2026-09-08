@@ -34,11 +34,11 @@ jobs:
           VERSION=${{ steps.version.outputs.version }}
           DATE=$(date -R)
           cat > debian/changelog <<EOF
-          skippy-xd ($VERSION-1) unstable; urgency=medium
+          skippy-xd-em ($VERSION-1) unstable; urgency=medium
 
             * Release $VERSION
 
-           -- musqz <musqz@github>  $DATE
+           -- Edwin Miranda <EdwinMiranda2701@users.noreply.github.com>  $DATE
           EOF
 
       - name: Build .deb package
@@ -62,7 +62,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skippy-xd-${{ steps.version.outputs.version }}-${{ matrix.arch }}
+          name: skippy-xd-em-${{ steps.version.outputs.version }}-${{ matrix.arch }}
           path: debian/artifacts/*.deb
           if-no-files-found: error
 

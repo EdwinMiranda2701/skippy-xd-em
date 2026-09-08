@@ -1,9 +1,9 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: skippy-xd
-Source: https://github.com/felixfung/skippy-xd
+Upstream-Name: skippy-xd-em
+Source: https://github.com/EdwinMiranda2701/skippy-xd-em
 
 Files: *
-Copyright: 2004-2026 The skippy-xd contributors
+Copyright: 2004-2026 The skippy-xd and skippy-xd-em contributors
 License: GPL-2.0
 
 License: GPL-2.0

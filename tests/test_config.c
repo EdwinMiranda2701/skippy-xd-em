@@ -25,7 +25,7 @@ write_config(const char *contents, size_t length) {
 }
 
 int main(void) {
-	assert(config_load("/definitely/missing/skippy-xd.rc") == NULL);
+	assert(config_load("/definitely/missing/skippy-xd-em.rc") == NULL);
 	char *empty = write_config("", 0);
 	assert(config_load(empty) == NULL);
 	unlink(empty); free(empty);
