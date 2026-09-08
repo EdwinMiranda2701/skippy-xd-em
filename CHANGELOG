@@ -1,7 +1,7 @@
 Skippy-XD-EM changelog
 
-Unreleased
- - Rename the project, executable, configuration, runtime identifiers, manual,
+0.11.0 (8 Sep 2026) ~/edwin
+ - Rename the project, executable, configuration, runtime identifiers, and manual
    from skippy-xd to skippy-xd-em
  - Fall back to legacy skippy-xd configuration names at each search location
  - Remove distribution packaging and AppImage, Debian, and RPM release workflows;
