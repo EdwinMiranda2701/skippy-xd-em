@@ -129,6 +129,19 @@ config_tests = executable(
 )
 test('config', config_tests)
 
+dlist_tests = executable(
+  'test-dlist',
+  sources: [
+    'tests/test_dlist.c',
+    'src/dlist.c',
+  ],
+  include_directories: include_directories('.'),
+  dependencies: [x11_dep, xcomposite_dep, xdamage_dep, xext_dep,
+                 xfixes_dep, xft_dep, xrender_dep],
+  c_args: ['-UNDEBUG'],
+)
+test('dlist', dlist_tests)
+
 install_data(
   sources: ['skippy-xd-em.rc'],
   rename: ['skippy-xd-em.rc'],

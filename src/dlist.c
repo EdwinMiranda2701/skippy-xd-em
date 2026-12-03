@@ -570,21 +570,108 @@ dlist_swap(dlist *l1, dlist *l2)
 	l2->data = tmp;
 }
 
-void
-dlist_sort(dlist *l, dlist_cmp_func cmp, void *data)
+static dlist *
+dlist_merge(dlist *a, dlist *b, dlist_cmp_func cmp, void *data, dlist **out_tail)
 {
-	dlist *start = dlist_first(l);
-	while(start) {
-		dlist *iter = start;
-		start = 0;
-		while(iter) {
-			if(iter->next && cmp(iter, iter->next, data) == 1) {
-				dlist_swap(iter, iter->next);
-				if(! start)
-					start = iter->prev;
-			}
-			iter = iter->next;
+	dlist dummy = { 0 };
+	dlist *tail = &dummy;
+
+	while (a && b) {
+		if (cmp(a, b, data) <= 0) {
+			a->prev = tail;
+			tail->next = a;
+			tail = a;
+			a = a->next;
+		} else {
+			b->prev = tail;
+			tail->next = b;
+			tail = b;
+			b = b->next;
 		}
 	}
+
+	dlist *rest = a ? a : b;
+	if (rest) {
+		rest->prev = tail;
+		tail->next = rest;
+		while (rest->next)
+			rest = rest->next;
+		tail = rest;
+	} else {
+		tail->next = NULL;
+	}
+
+	if (dummy.next)
+		dummy.next->prev = NULL;
+	if (out_tail)
+		*out_tail = tail;
+	return dummy.next;
+}
+
+dlist *
+dlist_sort(dlist *l, dlist_cmp_func cmp, void *data)
+{
+	dlist *head = dlist_first(l);
+	if (!head || !head->next || !cmp)
+		return head;
+
+	for (size_t width = 1; ; width *= 2u) {
+		dlist *curr = head;
+		dlist *new_head = NULL;
+		dlist *new_tail = NULL;
+		size_t merges = 0;
+
+		while (curr) {
+			merges++;
+			dlist *left = curr;
+			size_t left_len = 0;
+			while (curr && left_len < width) {
+				left_len++;
+				curr = curr->next;
+			}
+			if (left_len > 0 && curr) {
+				curr->prev->next = NULL;
+				curr->prev = NULL;
+			}
+
+			dlist *right = curr;
+			size_t right_len = 0;
+			while (curr && right_len < width) {
+				right_len++;
+				curr = curr->next;
+			}
+			if (right_len > 0 && curr) {
+				curr->prev->next = NULL;
+				curr->prev = NULL;
+			}
+
+			dlist *merged_tail = NULL;
+			dlist *merged_head = right
+				? dlist_merge(left, right, cmp, data, &merged_tail)
+				: left;
+			if (!right) {
+				merged_tail = left;
+				while (merged_tail->next)
+					merged_tail = merged_tail->next;
+			}
+
+			if (!new_head) {
+				new_head = merged_head;
+			} else {
+				new_tail->next = merged_head;
+				merged_head->prev = new_tail;
+			}
+			new_tail = merged_tail;
+		}
+
+		new_tail->next = NULL;
+		new_head->prev = NULL;
+		head = new_head;
+
+		if (merges <= 1u)
+			break;
+	}
+
+	return head;
 }
 

@@ -57,6 +57,7 @@ struct _clientwin_t {
 	bool damaged;
 
 	bool zombie;
+	bool client_destroyed;
 	wintype_t paneltype;
 	/* XserverRegion repair; */
 	
@@ -90,6 +91,8 @@ ClientWin *clientwin_create(MainWin *, Window);
 void clientwin_destroy(ClientWin *, bool destroyed);
 void clientwin_prepmove(ClientWin *);
 void clientwin_move(ClientWin *, float, int, int, float);
+bool clientwin_is_viewable(session_t *ps, ClientWin *cw);
+void clientwin_refresh_mapped(ClientWin *cw);
 void clientwin_map(ClientWin *);
 void clientwin_unmap(ClientWin *);
 int clientwin_handle(ClientWin *, XEvent *);

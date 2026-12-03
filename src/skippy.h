@@ -402,6 +402,8 @@ typedef struct {
 	wmpsn_t wmpsn;
 	/// @brief Whether we have EWMH fullscreen support.
 	bool has_ewmh_fullscreen;
+	/// @brief Whether the WM advertised _NET_CLIENT_LIST_STACKING in _NET_SUPPORTED.
+	bool has_ewmh_stacking;
 	/// @brief ARGB visual of the current screen.
 	Visual *argb_visual;
 	/// @brief File descriptor of command pipe, in daemon mode.
@@ -1389,14 +1391,30 @@ sort_cw_by_row(dlist* dlist1, dlist* dlist2, void* data)
 		return 0;
 }
 
+static inline void
+sort_cw_compute_tile(dlist *list, int tile[2])
+{
+	int min_w = INT_MAX, min_h = INT_MAX;
+	for (dlist *it = dlist_first(list); it; it = it->next) {
+		ClientWin *cw = (ClientWin *) it->data;
+		if (cw->src.width > 0 && cw->src.width < min_w)
+			min_w = cw->src.width;
+		if (cw->src.height > 0 && cw->src.height < min_h)
+			min_h = cw->src.height;
+	}
+	tile[0] = (min_w == INT_MAX) ? 1 : MAX(min_w, 1);
+	tile[1] = (min_h == INT_MAX) ? 1 : MAX(min_h, 1);
+}
+
 static inline int
 sort_cw_by_column(dlist* dlist1, dlist* dlist2, void* data)
 {
 	ClientWin *cw1 = (ClientWin *) dlist1->data;
 	ClientWin *cw2 = (ClientWin *) dlist2->data;
+	const int *tile = data;
 
-	int tilewidth = MIN(cw1->src.width, cw2->src.width);
-	int tileheight = MIN(cw1->src.height, cw2->src.height);
+	int tilewidth = tile ? MAX(tile[0], 1) : MAX(MIN(cw1->src.width, cw2->src.width), 1);
+	int tileheight = tile ? MAX(tile[1], 1) : MAX(MIN(cw1->src.height, cw2->src.height), 1);
 
 	int cw1x = cw1->x / tilewidth,
 		cw1y = cw1->y / tileheight,

@@ -218,8 +218,9 @@ config_load(const char *path)
 }
 
 static void
-entry_free(ConfigEntry *entry)
+entry_free(void *ptr)
 {
+	ConfigEntry *entry = ptr;
 	free(entry->section);
 	free(entry->key);
 	free(entry->value);
@@ -229,13 +230,14 @@ entry_free(ConfigEntry *entry)
 void
 config_free(dlist *config)
 {
-	dlist_free_with_func(config, (dlist_free_func)entry_free);
+	dlist_free_with_func(config, entry_free);
 }
 
 static int
-entry_find_func(dlist *l, ConfigEntry *key)
+entry_find_func(dlist *l, void *data)
 {
 	ConfigEntry *entry = (ConfigEntry*)l->data;
+	const ConfigEntry *key = data;
 	return ! (strcasecmp(entry->section, key->section) || strcasecmp(entry->key, key->key));
 }
 
@@ -248,7 +250,7 @@ config_get(dlist *config, const char *section, const char *key, const char *def)
 	needle.section = (char *)section;
 	needle.key = (char *)key;
 	
-	iter = dlist_find(dlist_first(config), (dlist_match_func)entry_find_func, &needle);
+	iter = dlist_find(dlist_first(config), entry_find_func, &needle);
 	
 	if(! iter)
 		return def;

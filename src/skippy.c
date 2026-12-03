@@ -800,7 +800,31 @@ count_clients(MainWin *mw)
 		}
 		else {
 			dlist *tmp = iter->next;
-			clientwin_destroy((ClientWin *) iter->data, True);
+			ClientWin *next_focus = NULL;
+			if (cw == mw->client_to_focus) {
+				dlist *e = dlist_find_data(mw->focuslist, cw);
+				dlist *next = e ? (e->next ? e->next : dlist_first(e)) : NULL;
+				if (next && next->data != cw)
+					next_focus = (ClientWin *) next->data;
+				cw->focused = false;
+				mw->client_to_focus = NULL;
+			}
+			if (cw == mw->client_to_focus_on_cancel)
+				mw->client_to_focus_on_cancel = NULL;
+			if (mw->focuslist) {
+				dlist *del = dlist_find_data(mw->focuslist, cw);
+				if (del)
+					mw->focuslist = dlist_remove(del);
+			}
+			if (next_focus) {
+				if (mw->mapped) {
+					focus_miniw(mw->ps, next_focus);
+				} else {
+					mw->client_to_focus = next_focus;
+					next_focus->focused = 1;
+				}
+			}
+			clientwin_destroy(cw, cw->client_destroyed);
 			mw->clients = dlist_remove(iter);
 			iter = tmp;
 		}
@@ -819,9 +843,13 @@ count_clients(MainWin *mw)
 		if (!insert_point && ((Window) iter->data) != mw->window) {
 			ClientWin *cw = clientwin_create(mw, (Window)iter->data);
 			if (!cw) continue;
+			XSelectInput(mw->ps->dpy, cw->wid_client,
+					StructureNotifyMask | PropertyChangeMask);
+			if (mw->focuslist)
+				clientwin_update(cw);
 			new_clients = dlist_add(new_clients, cw);
 		}
-		else {
+		else if (insert_point) {
 			ClientWin *cw = (ClientWin *) insert_point->data;
 			new_clients = dlist_add(new_clients, cw);
 		}
@@ -837,9 +865,13 @@ count_and_filter_clients(MainWin *mw)
 {
 	count_clients(mw);
 
-	foreach_dlist (mw->clients) {
-		ClientWin *cw = iter->data;
-		clientwin_update(cw);
+	// Only refresh base geometry on all clients when no layout is active;
+	// during an active overview, cw->src and cw->x/y hold layout state.
+	if (!mw->focuslist) {
+		foreach_dlist (mw->clients) {
+			ClientWin *cw = iter->data;
+			clientwin_update(cw);
+		}
 	}
 
 	// update mw->clientondesktop
@@ -883,8 +915,11 @@ init_focus(MainWin *mw, enum layoutmode layout, Window leader) {
 	// is important for prev/next window selection
 	mw->focuslist = dlist_dup(mw->clientondesktop);
 
-	if (layout == LAYOUTMODE_EXPOSE && ps->o.exposeLayout != LAYOUT_XD)
-		dlist_sort(mw->focuslist, sort_cw_by_column, 0);
+	if (layout == LAYOUTMODE_EXPOSE && ps->o.exposeLayout != LAYOUT_XD) {
+		int tile[2];
+		sort_cw_compute_tile(mw->focuslist, tile);
+		mw->focuslist = dlist_sort(mw->focuslist, sort_cw_by_column, tile);
+	}
 	else
 		dlist_reverse(mw->focuslist);
 
@@ -919,8 +954,11 @@ init_focus(MainWin *mw, enum layoutmode layout, Window leader) {
 		}
 	}
 
-	if (layout == LAYOUTMODE_SWITCH && ps->o.switchLayout == LAYOUT_COSMOS)
-		dlist_sort(mw->focuslist, sort_cw_by_column, 0);
+	if (layout == LAYOUTMODE_SWITCH && ps->o.switchLayout == LAYOUT_COSMOS) {
+		int tile[2];
+		sort_cw_compute_tile(mw->focuslist, tile);
+		mw->focuslist = dlist_sort(mw->focuslist, sort_cw_by_column, tile);
+	}
 }
 
 static void
@@ -1266,6 +1304,9 @@ init_paging_layout(MainWin *mw, enum layoutmode layout, Window leader)
 
 			cw->slots = desktop_idx;
 			cw->mode = CLIDISP_DESKTOP;
+			// Keep desktopwin rather than mw->window (from includeFrame frame walk)
+			// so clientwin_destroy does not clear mw->window's input mask.
+			cw->src.window = desktopwin;
 
 			{
 				unsigned char *str = wm_get_desktop_name(mw->ps, desktop_idx);
@@ -1330,14 +1371,12 @@ desktopwin_map(ClientWin *cw)
 	session_t *ps = mw->ps;
 
 	free_damage(ps, &cw->damage);
-	free_pixmap(ps, &cw->pixmap);
-	cw->pixmap_width = 0;
-	cw->pixmap_height = 0;
+	clientwin_prepmove(cw);
 
 	if (ps->o.pseudoTrans)
 		XUnmapWindow(ps->dpy, cw->mini.window);
 
-	if (cw->origin)
+	if (ps->o.pseudoTrans && cw->origin)
 		free_picture(ps, &cw->origin);
 	if (ps->o.pseudoTrans) {
 		XRenderPictureAttributes pa = { };
@@ -1406,6 +1445,38 @@ skippy_activate(MainWin *mw, enum layoutmode layout, Window leader)
 		clientwin_prepmove(cw);
 		clientwin_move(cw, 1, 0, 0, 0);
 	}
+}
+
+/* Drop all queued events on deactivation except MapNotify/UnmapNotify so
+ * windows restored or minimized during exit still update their previews. */
+static Bool
+skippy_drop_event(Display *dpy, XEvent *ev, XPointer arg) {
+	(void) dpy;
+	(void) arg;
+	return ev->type != MapNotify && ev->type != UnmapNotify;
+}
+
+static bool
+is_skippy_window(MainWin *mw, Window wid) {
+	if (!mw || !wid)
+		return false;
+	if (wid == mw->window)
+		return true;
+	foreach_dlist (mw->desktopwins) {
+		if ((Window) iter->data == wid)
+			return true;
+	}
+	foreach_dlist (mw->dminis) {
+		ClientWin *cw = (ClientWin *) iter->data;
+		if (cw->mini.window == wid || (cw->tooltip && cw->tooltip->window == wid))
+			return true;
+	}
+	foreach_dlist (mw->clients) {
+		ClientWin *cw = (ClientWin *) iter->data;
+		if (cw->mini.window == wid || (cw->tooltip && cw->tooltip->window == wid))
+			return true;
+	}
+	return false;
 }
 
 static void
@@ -1502,17 +1573,19 @@ mainloop(session_t *ps, bool activate_on_start) {
 			// keyboard gets ungrabbed.
 
 			int selected = -1;
-			if (mw->client_to_focus && layout != LAYOUTMODE_PAGING) {
+			if (layout != LAYOUTMODE_PAGING) {
 				if (!mw->refocus) {
-					dlist *iter = dlist_find(ps->mainwin->clients,
-							clientwin_cmp_func,
-							(void *) mw->client_to_focus);
-					if (iter) {
-						childwin_focus(mw->client_to_focus);
-						selected = mw->client_to_focus->wid_client;
+					if (mw->client_to_focus) {
+						dlist *iter = dlist_find(ps->mainwin->clients,
+								clientwin_cmp_func,
+								(void *) mw->client_to_focus);
+						if (iter) {
+							childwin_focus(mw->client_to_focus);
+							selected = mw->client_to_focus->wid_client;
+						}
 					}
 				}
-				else {
+				else if (mw->client_to_focus_on_cancel) {
 					dlist *iter = dlist_find(ps->mainwin->clients,
 							clientwin_cmp_func,
 							(void *) mw->client_to_focus_on_cancel);
@@ -1523,15 +1596,17 @@ mainloop(session_t *ps, bool activate_on_start) {
 				}
 			}
 
-			if (mw->client_to_focus && layout == LAYOUTMODE_PAGING ) {
-				if (!mw->refocus &&
+			if (layout == LAYOUTMODE_PAGING) {
+				if (!mw->refocus && mw->client_to_focus &&
 						mw->client_to_focus->slots
 						!= wm_get_current_desktop(ps)) {
 					wm_set_desktop_ewmh(ps, mw->client_to_focus->slots);
 					selected = mw->client_to_focus->slots;
 				}
-				else {
-					if (mw->client_to_focus_on_cancel){
+				else if (mw->client_to_focus || mw->refocus) {
+					if (mw->client_to_focus_on_cancel
+							&& dlist_find(ps->mainwin->clients, clientwin_cmp_func,
+								(void *) mw->client_to_focus_on_cancel)) {
 						childwin_focus(mw->client_to_focus_on_cancel);
 					}
 					else {
@@ -1583,6 +1658,7 @@ mainloop(session_t *ps, bool activate_on_start) {
 			ps->o.multiselect = false;
 			mw->refocus = false;
 			mw->client_to_focus = NULL;
+			mw->client_to_focus_on_cancel = NULL;
 			pending_damage = false;
 
 			// Cleanup
@@ -1596,11 +1672,15 @@ mainloop(session_t *ps, bool activate_on_start) {
 			}
 
 			dlist_free(mw->clientondesktop);
-			mw->clientondesktop = 0;
+			mw->clientondesktop = NULL;
 			dlist_free(mw->focuslist);
+			mw->focuslist = NULL;
 
 			// free all mini desktop representations
-			dlist_free_with_func(mw->dminis, (dlist_free_func) clientwin_destroy);
+			foreach_dlist (mw->dminis) {
+				clientwin_destroy((ClientWin *) iter->data, false);
+			}
+			dlist_free(mw->dminis);
 			mw->dminis = NULL;
 
 			foreach_dlist (mw->desktopwins) {
@@ -1613,9 +1693,14 @@ mainloop(session_t *ps, bool activate_on_start) {
 				clientwin_unmap(iter->data);
 			}
 
-			// Catch all errors, but remove all events
+			// Flush pending errors and discard stale overlay events while keeping
+			// MapNotify/UnmapNotify so restored/minimized windows update previews.
 			XSync(ps->dpy, False);
-			XSync(ps->dpy, True);
+			{
+				XEvent ev_drop;
+				while (XCheckIfEvent(ps->dpy, &ev_drop, skippy_drop_event, NULL))
+					;
+			}
 
 			if (switchdesktop) {
 				wm_set_desktop_ewmh(ps,
@@ -1827,14 +1912,40 @@ mainloop(session_t *ps, bool activate_on_start) {
 					num_events--;
 				}
 			}
-			else if (mw && ev.type == DestroyNotify) {
-				printfdf(false, "(): else if (ev.type == DestroyNotify) {");
-				count_and_filter_clients(ps->mainwin);
-				if (!mw->clientondesktop) {
-					printfdf(false, "(): Last client window destroyed/unmapped, "
-							"exiting.");
-					die = true;
-					mw->client_to_focus = NULL;
+			else if (ev.type == DestroyNotify) {
+				if (!is_skippy_window(ps->mainwin, wid)) {
+					dlist *iter = (wid ? dlist_find(ps->mainwin->clients,
+							clientwin_cmp_func, (void *) wid) : NULL);
+					if (iter)
+						((ClientWin *) iter->data)->client_destroyed = true;
+					if (mw) {
+						printfdf(false, "(): else if (ev.type == DestroyNotify) {");
+						bool had_windows = mw->clientondesktop != NULL;
+						count_and_filter_clients(ps->mainwin);
+						if (had_windows && !mw->clientondesktop) {
+							printfdf(false, "(): Last client window destroyed/unmapped, "
+									"exiting.");
+							die = true;
+							mw->client_to_focus = NULL;
+						}
+					}
+				}
+			}
+			else if (ev.type == UnmapNotify) {
+				if (!is_skippy_window(ps->mainwin, wid)) {
+					dlist *iter = (wid ? dlist_find(ps->mainwin->clients,
+							clientwin_cmp_func, (void *) wid) : NULL);
+					if (iter) {
+						ClientWin *cw = (ClientWin *) iter->data;
+						if (!cw->zombie && !clientwin_is_viewable(ps, cw)) {
+							// Keep the cached named pixmap; an unmapped/shaded window has no live contents.
+							cw->zombie = true;
+							cw->mode = clientwin_get_disp_mode(ps, cw, false);
+							clientwin_update2(cw);
+							if (mw && mw->mapped && cw->destination)
+								clientwin_render(cw);
+						}
+					}
 				}
 			}
 			else if (!mw && (ev.type == ConfigureNotify || ev.type == PropertyNotify)) {
@@ -1869,15 +1980,25 @@ mainloop(session_t *ps, bool activate_on_start) {
 				}
 			}
 			else if (ev.type == CreateNotify || ev.type == MapNotify) {
+				if (is_skippy_window(ps->mainwin, wid))
+					continue;
 				printfdf(false, "(): else if (ev.type == CreateNotify || ev.type == MapNotify) {");
-				count_and_filter_clients(ps->mainwin);
-				dlist *iter = (wid ? dlist_find(ps->mainwin->clients, clientwin_cmp_func, (void *) wid): NULL);
+				dlist *iter = (wid ? dlist_find(ps->mainwin->clients, clientwin_cmp_func, (void *) wid) : NULL);
+				if (!iter || mw) {
+					count_and_filter_clients(ps->mainwin);
+					iter = (wid ? dlist_find(ps->mainwin->clients, clientwin_cmp_func, (void *) wid) : NULL);
+				}
 
 				if (iter) {
 					ClientWin *cw = (ClientWin *) iter->data;
+					if (!mw)
+						clientwin_update(cw);
 					clientwin_update3(cw);
 					clientwin_update2(cw);
-					cw->damaged = true;
+					if (mw && mw->mapped && cw->destination)
+						clientwin_refresh_mapped(cw);
+					else
+						cw->damaged = true;
 				}
 				num_events--;
 
@@ -1886,11 +2007,11 @@ mainloop(session_t *ps, bool activate_on_start) {
 					while(num_events > 0)
 					{
 						XPeekEvent(ps->dpy, &ev_next);
-						if (ev_next.type != CreateNotify && ev_next.type != MapNotify
+						if (ev_next.type != CreateNotify
 						 && ev_next.type != VisibilityNotify && ev_next.type != ConfigureNotify
 						 && ev_next.type != PropertyNotify && ev_next.type != Expose
 						 && ev_next.type != FocusIn && ev_next.type != FocusOut
-						 && ev_next.type != UnmapNotify && ev_next.type != ReparentNotify
+						 && ev_next.type != ReparentNotify
 						 && ev_next.type != ps->xinfo.damage_ev_base + XDamageNotify)
 							break;
 

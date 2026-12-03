@@ -436,7 +436,11 @@ mainwin_destroy(MainWin *mw) {
 	session_t *ps = mw->ps; 
 
 	// Free all clients associated with this main window
-	dlist_free_with_func(mw->clients, (dlist_free_func) clientwin_destroy);
+	foreach_dlist (mw->clients) {
+		clientwin_destroy((ClientWin *) iter->data, false);
+	}
+	dlist_free(mw->clients);
+	mw->clients = NULL;
 
 	dlist_free(mw->clientondesktop);
 	dlist_free(mw->panels);

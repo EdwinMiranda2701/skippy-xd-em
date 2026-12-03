@@ -232,6 +232,23 @@ clientwin_update(ClientWin *cw) {
 }
 
 bool
+clientwin_is_viewable(session_t *ps, ClientWin *cw) {
+	if (!cw || !cw->src.window)
+		return false;
+	XWindowAttributes wattr = { };
+	if (!XGetWindowAttributes(ps->dpy, cw->src.window, &wattr)
+			|| wattr.map_state != IsViewable)
+		return false;
+	if (cw->wid_client && cw->wid_client != cw->src.window) {
+		XWindowAttributes cattr = { };
+		if (!XGetWindowAttributes(ps->dpy, cw->wid_client, &cattr)
+				|| cattr.map_state != IsViewable)
+			return false;
+	}
+	return true;
+}
+
+bool
 clientwin_update3(ClientWin *cw) {
 	session_t *ps = cw->mainwin->ps;
 
@@ -240,6 +257,11 @@ clientwin_update3(ClientWin *cw) {
 	XWindowAttributes wattr = { };
 	XGetWindowAttributes(ps->dpy, cw->src.window, &wattr);
 	bool isViewable = wattr.map_state == IsViewable;
+	if (isViewable && cw->wid_client && cw->wid_client != cw->src.window) {
+		XWindowAttributes cattr = { };
+		isViewable = XGetWindowAttributes(ps->dpy, cw->wid_client, &cattr)
+			&& cattr.map_state == IsViewable;
+	}
 
 	cw->zombie = !isViewable;
 
@@ -401,14 +423,16 @@ clientwin_destroy(ClientWin *cw, bool destroyed) {
 	if (cw->tooltip)
 		tooltip_destroy(cw->tooltip);
 
-	if (cw->src.window && !destroyed) {
-		free_damage(ps, &cw->damage);
-		// Stop listening to events, this should be safe because we don't
-		// monitor window re-map anyway
-		XSelectInput(ps->dpy, cw->src.window, 0);
+	if (!destroyed) {
+		if (cw->src.window) {
+			free_damage(ps, &cw->damage);
+			XSelectInput(ps->dpy, cw->src.window, 0);
 
-		if (cw->redirected)
-			XCompositeUnredirectWindow(ps->dpy, cw->src.window, CompositeRedirectAutomatic);
+			if (cw->redirected)
+				XCompositeUnredirectWindow(ps->dpy, cw->src.window, CompositeRedirectAutomatic);
+		}
+		if (cw->wid_client && cw->wid_client != cw->src.window)
+			XSelectInput(ps->dpy, cw->wid_client, 0);
 	}
 
 	if (cw->mini.window) {
@@ -460,7 +484,7 @@ clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 			break;
 	}
 
-	if (!source) return;
+	if (!source || !cw->destination) return;
 
 	// Drawing main picture
 	{
@@ -731,10 +755,10 @@ clientwin_move(ClientWin *cw, float f, int x, int y, float timeslice)
 }
 
 void
-clientwin_map(ClientWin *cw) {
+clientwin_refresh_mapped(ClientWin *cw) {
 	session_t *ps = cw->mainwin->ps;
-	
-	if (!cw->mode)
+
+	if (!cw->mode || !cw->destination)
 		return;
 
 	if (cw->origin) {
@@ -752,6 +776,16 @@ clientwin_map(ClientWin *cw) {
 	}
 
 	clientwin_render(cw);
+}
+
+void
+clientwin_map(ClientWin *cw) {
+	session_t *ps = cw->mainwin->ps;
+
+	if (!cw->mode)
+		return;
+
+	clientwin_refresh_mapped(cw);
 
 	XMapWindow(ps->dpy, cw->mini.window);
 	XRaiseWindow(ps->dpy, cw->mini.window);

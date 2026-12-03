@@ -127,6 +127,8 @@ focus_miniw(session_t *ps, ClientWin *cw) {
  */
 static inline void
 focus_miniw_next(session_t *ps, ClientWin *cw) {
+	if (!cw || !cw->mainwin)
+		return;
 	dlist *e = dlist_find_data(cw->mainwin->focuslist, cw);
 	if (!e) {
 		printfef(false, "() (%#010lx): Client window not found in list.", cw->src.window);
@@ -150,27 +152,24 @@ focus_miniw_next(session_t *ps, ClientWin *cw) {
  */
 static inline void
 focus_miniw_prev(session_t *ps, ClientWin *cw) {
-	cw->focused = false;
-	clientwin_render(cw);
-	dlist *cwlist = dlist_first(cw->mainwin->focuslist);
-	dlist *tgt = NULL;
-
-	if (cw == cwlist->data)
-		tgt = dlist_last(cwlist);
-	else
-		foreach_dlist (cwlist) {
-			if (iter->next && cw == iter->next->data) {
-				tgt = iter;
-				break;
-			}
-		}
-
-	if (!tgt) {
+	if (!cw || !cw->mainwin)
+		return;
+	dlist *e = dlist_find_data(cw->mainwin->focuslist, cw);
+	if (!e) {
 		printfef(false, "() (%#010lx): Client window not found in list.", cw->src.window);
 		return;
 	}
 
-	focus_miniw(ps, (ClientWin *) tgt->data);
+	if (e->prev)
+		e = e->prev;
+	else
+		e = dlist_last(e);
+
+	if (e->data != cw) {
+		cw->focused = false;
+		clientwin_render(cw);
+		focus_miniw(ps, (ClientWin *) e->data);
+	}
 }
 
 void focus_up(ClientWin *cw);

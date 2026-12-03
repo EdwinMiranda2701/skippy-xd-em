@@ -58,7 +58,6 @@ static Atom
 	_NET_NUMBER_OF_DESKTOPS,
 	_NET_CLIENT_LIST,
 	_NET_CLIENT_LIST_STACKING,
-	_NET_CLIENT_LIST_CREATION, /* saved copy of _NET_CLIENT_LIST before stacking upgrade */
 	_NET_WM_DESKTOP,
 	_NET_WM_STATE_HIDDEN,
 	_NET_WM_STATE_SKIP_TASKBAR,
@@ -131,7 +130,6 @@ wm_get_atoms(session_t *ps) {
 	T_GETATOM(_NET_SUPPORTED);
 	T_GETATOM(_NET_NUMBER_OF_DESKTOPS);
 	T_GETATOM(_NET_CLIENT_LIST);
-	_NET_CLIENT_LIST_CREATION = _NET_CLIENT_LIST; /* save before wm_check_ewmh can upgrade it */
 	T_GETATOM(_NET_CLIENT_LIST_STACKING);
 	T_GETATOM(_NET_CURRENT_DESKTOP);
 	T_GETATOM(_NET_WM_DESKTOP);
@@ -325,7 +323,8 @@ wm_check_netwm(session_t *ps) {
 
 	long *ldata = (long *) data;
 	int req = 0;
-	for (int i = 0; i < items_read; i++) {
+	ps->has_ewmh_stacking = false;
+	for (unsigned long i = 0; i < items_read; i++) {
 		if (_NET_NUMBER_OF_DESKTOPS == ldata[i])
 			req |= 1;
 		else if (_NET_CURRENT_DESKTOP == ldata[i])
@@ -336,7 +335,7 @@ wm_check_netwm(session_t *ps) {
 			req |= 8;
 		else if (_NET_CLIENT_LIST_STACKING == ldata[i]) {
 			req |= 8;
-			_NET_CLIENT_LIST = _NET_CLIENT_LIST_STACKING;
+			ps->has_ewmh_stacking = true;
 		}
 		else if (_NET_WM_STATE_FULLSCREEN == ldata[i])
 			ps->has_ewmh_fullscreen = true;
@@ -447,7 +446,7 @@ wm_find_client(session_t *ps, Window wid) {
 }
 
 static inline dlist *
-wm_get_stack_fromprop(session_t *ps, Window root, Atom a) {
+wm_get_stack_fromprop(session_t *ps, Window root, Atom a, bool *present) {
 	dlist *l = NULL;
 	unsigned char *data = NULL;
 	int real_format = 0;
@@ -456,8 +455,11 @@ wm_get_stack_fromprop(session_t *ps, Window root, Atom a) {
 	int status = XGetWindowProperty(ps->dpy, root, a,
 			0L, 8192L, False, XA_WINDOW, &real_type, &real_format,
 			&items_read, &items_left, &data);
-	if (Success == status && 32 == real_format && data)
-		for (int i = 0; i < items_read; i++) {
+	bool valid = (Success == status && XA_WINDOW == real_type && 32 == real_format);
+	if (present)
+		*present = valid;
+	if (valid && data)
+		for (unsigned long i = 0; i < items_read; i++) {
 			l = dlist_add(l, (void *) ((long *) data)[i]);
 		}
 
@@ -465,9 +467,25 @@ wm_get_stack_fromprop(session_t *ps, Window root, Atom a) {
 	return l;
 }
 
+static bool
+stack_same_windows(dlist *a, dlist *b) {
+	if (dlist_len(a) != dlist_len(b))
+		return false;
+	for (dlist *it = dlist_first(a); it; it = it->next) {
+		if (!dlist_find_data(b, it->data))
+			return false;
+	}
+	for (dlist *it = dlist_first(b); it; it = it->next) {
+		if (!dlist_find_data(a, it->data))
+			return false;
+	}
+	return true;
+}
+
 static inline dlist *
 wm_get_stack_sub(session_t *ps, Window root) {
 	dlist *l = NULL;
+	bool present = false;
 
 	// One-shot warning: --creation-order / clientListCreationOrder only
 	// affects the EWMH (_NET_CLIENT_LIST) path. Surface it on stderr so
@@ -489,16 +507,44 @@ wm_get_stack_sub(session_t *ps, Window root) {
 		// EWMH
 		case 1:
 			if (ps->o.clientListCreationOrder) {
-				printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST (creation order).");
-				return wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST_CREATION);
+				l = wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST, &present);
+				if (present) {
+					printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST (creation order).");
+					return l;
+				}
+				printfdf(false, "(): Falling back to _NET_CLIENT_LIST_STACKING.");
+				return wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST_STACKING, NULL);
 			}
-			printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST.");
-			return wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST);
+			if (ps->has_ewmh_stacking) {
+				l = wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST_STACKING, &present);
+				if (present) {
+					printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST_STACKING.");
+					return l;
+				}
+				printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST.");
+				return wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST, NULL);
+			}
+			// If _NET_CLIENT_LIST_STACKING was not advertised in _NET_SUPPORTED,
+			// only trust it when its window set matches _NET_CLIENT_LIST (guards
+			// against stale root properties left behind by a previous WM).
+			{
+				bool stack_present = false, list_present = false;
+				l = wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST_STACKING, &stack_present);
+				dlist *creation = wm_get_stack_fromprop(ps, root, _NET_CLIENT_LIST, &list_present);
+				if (stack_present && (!list_present || stack_same_windows(l, creation))) {
+					dlist_free(creation);
+					printfdf(false, "(): Retrieved window stack from unadvertised _NET_CLIENT_LIST_STACKING.");
+					return l;
+				}
+				dlist_free(l);
+				printfdf(false, "(): Retrieved window stack from _NET_CLIENT_LIST.");
+				return creation;
+			}
 
 		// GNOME WM
 		case 2:
 			printfdf(false, "(): Retrieved window stack from _WIN_CLIENT_LIST.");
-			return wm_get_stack_fromprop(ps, root, _WIN_CLIENT_LIST);
+			return wm_get_stack_fromprop(ps, root, _WIN_CLIENT_LIST, NULL);
 
 		// Stupid method, but this gives windows ordered by z-order
 		default:
@@ -790,11 +836,16 @@ wm_validate_window(session_t *ps, Window wid) {
 	if (WMPSN_EWMH == ps->wmpsn) {
 		bool shortcircuit = false;
 		winprop_t prop = wid_get_prop(ps, wid, _NET_WM_STATE, 8192, XA_ATOM, 32);
-		{
-			long v = winprop_get_int(&prop);
-			if (_NET_WM_STATE_SKIP_TASKBAR == v
-			 || _NET_WM_STATE_SKIP_PAGER == v)
-				shortcircuit = true;
+		// _NET_WM_STATE is an atom list; honour skip hints at any index.
+		if (prop.format == 32 && prop.data32) {
+			for (unsigned long i = 0; i < prop.nitems; i++) {
+				Atom a = (Atom) prop.data32[i];
+				if (_NET_WM_STATE_SKIP_TASKBAR == a
+				 || _NET_WM_STATE_SKIP_PAGER == a) {
+					shortcircuit = true;
+					break;
+				}
+			}
 		}
 		free_winprop(&prop);
 		if (shortcircuit)
@@ -954,14 +1005,14 @@ wm_get_focused(session_t *ps) {
 		int revert_to = 0;
 		if (!XGetInputFocus(ps->dpy, &focused, &revert_to)) {
 			printfdf(false, "(): Currently not focused on any window; returning main window...");
-			return ps->mainwin->window;
+			return ps->mainwin ? ps->mainwin->window : None;
 		}
 	}
 
 	while (focused) {
 		// Discard insane values
 		if (ps->root == focused || PointerRoot == focused)
-			return ps->mainwin->window;
+			return ps->mainwin ? ps->mainwin->window : None;
 
 		// Check for WM_STATE
 		if (wid_has_prop(ps, focused, XA_WM_STATE))
