@@ -1,5 +1,23 @@
 Skippy-XD-EM changelog
 
+0.12.0 (3 Dec 2026) ~/edwin
+ - Crop invisible GTK3/4 client-side decoration shadows using
+   _GTK_FRAME_EXTENTS
+ - Place windows spanning monitors on every monitor they overlap, and fall
+   back to the nearest monitor for completely off-screen windows
+ - Add label modes: [label] show accepts true/all, focused, or false/none;
+   add position (top, mid, bottom) and padding options
+ - --wm-class and --wm-title accept comma-separated OR lists, leading "!"
+   negation, and case-insensitive "*"/"?" globs; --wm-class also matches
+   the instance name
+ - --wm-status and --desktop accept comma-separated lists and "!" negation
+ - Only trust _NET_CLIENT_LIST_STACKING when the WM advertises it or it
+   matches _NET_CLIENT_LIST, guarding against stale root properties
+ - Honour _NET_WM_STATE skip hints at any position in the atom list
+ - Harden window lifecycle and focus state; keep Map/Unmap events across
+   deactivation so restored or minimized windows refresh their previews
+ - Sort window lists with a stable merge sort
+
 0.11.0 (8 Sep 2026) ~/edwin
  - Rename the project, executable, configuration, runtime identifiers, and manual
    from skippy-xd to skippy-xd-em
