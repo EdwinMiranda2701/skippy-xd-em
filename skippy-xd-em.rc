@@ -149,11 +149,15 @@ show = true
 backgroundTinting = true
 
 # Label per display window
+# show = true/all, focused, or false/none
 # option = windowClass to display window class
 # option = windowTitle to display window title
+# position = top, mid, or bottom
 [label]
 show = true
 option = windowClass
+position = bottom
+padding = 0
 offsetX = 0
 offsetY = -5
 width = 0.8

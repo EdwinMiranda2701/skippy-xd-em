@@ -50,5 +50,12 @@ int main(void) {
 	assert(strlen(config_get(config, "long", "key", "")) == value_len);
 	config_free(config);
 	unlink(path); free(path); free(long_config);
+
+	dlist *sample_rc = config_load(SAMPLE_CONFIG_PATH);
+	assert(sample_rc);
+	assert(!strcmp(config_get(sample_rc, "label", "show", ""), "true"));
+	assert(!strcmp(config_get(sample_rc, "label", "position", ""), "bottom"));
+	assert(!strcmp(config_get(sample_rc, "label", "padding", ""), "0"));
+	config_free(sample_rc);
 	return 0;
 }

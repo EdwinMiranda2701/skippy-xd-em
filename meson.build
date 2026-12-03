@@ -125,7 +125,10 @@ config_tests = executable(
   include_directories: include_directories('.'),
   dependencies: [x11_dep, xcomposite_dep, xdamage_dep, xext_dep,
                  xfixes_dep, xft_dep, xrender_dep],
-  c_args: ['-UNDEBUG'],
+  c_args: [
+    '-UNDEBUG',
+    '-DSAMPLE_CONFIG_PATH="' + (meson.project_source_root() / 'skippy-xd-em.rc') + '"',
+  ],
 )
 test('config', config_tests)
 
@@ -138,7 +141,10 @@ dlist_tests = executable(
   include_directories: include_directories('.'),
   dependencies: [x11_dep, xcomposite_dep, xdamage_dep, xext_dep,
                  xfixes_dep, xft_dep, xrender_dep],
-  c_args: ['-UNDEBUG'],
+  c_args: [
+    '-UNDEBUG',
+    '-DSAMPLE_CONFIG_PATH="' + (meson.project_source_root() / 'skippy-xd-em.rc') + '"',
+  ],
 )
 test('dlist', dlist_tests)
 

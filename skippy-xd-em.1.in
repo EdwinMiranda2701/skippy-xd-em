@@ -90,18 +90,37 @@ and returns all selected window/desktop IDs, enabling sophisticated scripting.
 .SS
 .B --wm-class
 .I CLASS
-Display only windows belonging to the specified WM
-class.
+Display only windows matching the specified WM class or instance name.
+Use
+.B ,
+for OR lists, a leading
+.B !
+for negation, and
+.B *
+or
+.B ?
+for case-insensitive glob matching.
 .TP
 .SS
 .B --wm-title
 .I TITLE
 Display only windows matching the specified title.
+Use
+.B ,
+for OR lists, a leading
+.B !
+for negation, and
+.B *
+or
+.B ?
+for case-insensitive glob matching.
 .TP
 .SS
 .B --wm-status
 .I STATUS
-Display only windows with the specified status.
+Display only windows matching the specified status (comma-separated, with optional leading
+.B !
+for negation).
 Valid status values are:
 .RS
 .IP "sticky" 4
@@ -123,8 +142,9 @@ Fully maximized windows
 .SS
 .B --desktop
 .I DESKTOP
-Display only windows on the specified virtual
-desktop. Use
+Display only windows on the specified virtual desktop(s) (comma-separated, with optional leading
+.B !
+for negation). Use
 .B -1
 to show windows from all desktops.
 .TP

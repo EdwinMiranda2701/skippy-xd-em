@@ -56,11 +56,39 @@ clientwin_filter_func(dlist *l, void *data) {
 	session_t *ps = mw->ps;
 
 #ifdef CFG_XINERAMA
-	if (mw->xin_active && !INTERSECTS(
-			cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height,
-			mw->xin_active->x_org, mw->xin_active->y_org,
-			mw->xin_active->width, mw->xin_active->height))
-		return false;
+	if (mw->xin_active) {
+		bool intersects_active = INTERSECTS(
+				cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height,
+				mw->xin_active->x_org, mw->xin_active->y_org,
+				mw->xin_active->width, mw->xin_active->height);
+		if (!intersects_active) {
+			bool intersects_any = false;
+			for (int i = 0; i < mw->xin_screens; i++) {
+				XineramaScreenInfo *s = &mw->xin_info[i];
+				if (INTERSECTS(
+						cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height,
+						s->x_org, s->y_org, s->width, s->height)) {
+					intersects_any = true;
+					break;
+				}
+			}
+			if (intersects_any || mw->xin_screens <= 0)
+				return false;
+			rect_bounds_t *rects = allocchk(
+					malloc((size_t)mw->xin_screens * sizeof(*rects)));
+			for (int i = 0; i < mw->xin_screens; i++) {
+				rects[i].x = mw->xin_info[i].x_org;
+				rects[i].y = mw->xin_info[i].y_org;
+				rects[i].width = mw->xin_info[i].width;
+				rects[i].height = mw->xin_info[i].height;
+			}
+			int best = nearest_rect_index(rects, (size_t)mw->xin_screens,
+					cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height);
+			free(rects);
+			if (best < 0 || &mw->xin_info[best] != mw->xin_active)
+				return false;
+		}
+	}
 #endif
 
 	CARD32 current_desktop = (*(CARD32 *)data);
@@ -68,7 +96,7 @@ clientwin_filter_func(dlist *l, void *data) {
 	bool filtered_in = true;
 
 	if (ps->o.desktops == NULL) {
-		if (w_desktop != -1) {
+		if (w_desktop != (CARD32)-1) {
 			if (ps->o.mode == PROGMODE_PAGING)
 				filtered_in = true;
 			else
@@ -76,12 +104,10 @@ clientwin_filter_func(dlist *l, void *data) {
 		}
 	}
 	else {
-		bool filter_matched = false;
-		if (w_desktop == -1)
+		if (w_desktop == (CARD32)-1)
 			filtered_in = true; // always show sticky windows
-
-		filter_matched = desktop_filter_matches(ps->o.desktops, w_desktop);
-		filtered_in = filter_matched;
+		else
+			filtered_in = desktop_filter_matches(ps->o.desktops, (long)w_desktop);
 	}
 
 	if (filtered_in)
@@ -223,6 +249,49 @@ clientwin_update(ClientWin *cw) {
 
 	cw->src.width = wattr.width;
 	cw->src.height = wattr.height;
+
+	// Crop invisible client-side shadow margins advertised by GTK3/4 CSD windows
+	// in _GTK_FRAME_EXTENTS (left, right, top, bottom), provided no server-side
+	// decoration frame wraps wid_client with different geometry.
+	cw->gtkframe_l = 0;
+	cw->gtkframe_t = 0;
+	if (cw->wid_client && cw->mode != CLIDISP_DESKTOP
+			&& wm_identify_panel(ps, cw->wid_client) == WINTYPE_WINDOW
+			&& _GTK_FRAME_EXTENTS != None) {
+		bool unframed = (cw->src.window == cw->wid_client);
+		if (!unframed) {
+			XWindowAttributes cattr = { };
+			int dx = 0, dy = 0;
+			Window child = None;
+			if (XGetWindowAttributes(ps->dpy, cw->wid_client, &cattr)
+					&& XTranslateCoordinates(ps->dpy, cw->wid_client, cw->src.window,
+						0, 0, &dx, &dy, &child)) {
+				unframed = (dx == 0 && dy == 0
+						&& cattr.width == wattr.width && cattr.height == wattr.height);
+			}
+		}
+		if (unframed) {
+			winprop_t prop = wid_get_prop(ps, cw->wid_client,
+					_GTK_FRAME_EXTENTS, 4, XA_CARDINAL, 32);
+			if (prop.format == 32 && prop.nitems == 4 && prop.data32) {
+				long l = prop.data32[0], r = prop.data32[1];
+				long t = prop.data32[2], b = prop.data32[3];
+				if (l >= 0 && r >= 0 && t >= 0 && b >= 0
+						&& l <= INT_MAX / 2 && r <= INT_MAX / 2
+						&& t <= INT_MAX / 2 && b <= INT_MAX / 2
+						&& l + r < cw->src.width && t + b < cw->src.height) {
+					cw->gtkframe_l = (int)l;
+					cw->gtkframe_t = (int)t;
+					cw->src.x += (int)l;
+					cw->src.y += (int)t;
+					cw->src.width -= (int)(l + r);
+					cw->src.height -= (int)(t + b);
+				}
+			}
+			free_winprop(&prop);
+		}
+	}
+
 	cw->x = cw->src0.x = cw->src.x;
 	cw->y = cw->src0.y = cw->src.y;
 	cw->src0.width = cw->src.width;
@@ -602,8 +671,14 @@ clientwin_repaint(ClientWin *cw, const XRectangle *pbound)
 			}
 		}
 
-		if (ps->o.tooltip_show && ps->o.mode != PROGMODE_PAGING)
-			tooltip_draw(cw->tooltip, ps->o.multiselect? cw->multiselect: cw->focused);
+		if (ps->o.tooltip_show && (ps->o.mode != PROGMODE_PAGING || cw->mode == CLIDISP_DESKTOP)) {
+			if (ps->o.tooltip_show == TOOLTIP_SHOW_FOCUSED) {
+				if (!pbound)
+					clientwin_tooltip(cw);
+			} else {
+				tooltip_draw(cw->tooltip, ps->o.multiselect ? cw->multiselect : cw->focused);
+			}
+		}
 	}
 
 	XClearArea(mw->ps->dpy, cw->mini.window, s_x, s_y, s_w, s_h, False);
@@ -629,11 +704,23 @@ clientwin_repair(ClientWin *cw) {
 		XFixesDestroyRegion(ps->dpy, rgn);
 	}
 	for (int i = 0; i < nrects; i++) {
+		int rx0 = MAX((int)rects[i].x - cw->gtkframe_l, 0);
+		int ry0 = MAX((int)rects[i].y - cw->gtkframe_t, 0);
+		int rx1 = MIN((int)rects[i].x + (int)rects[i].width - cw->gtkframe_l, cw->src.width);
+		int ry1 = MIN((int)rects[i].y + (int)rects[i].height - cw->gtkframe_t, cw->src.height);
+		if (rx1 <= rx0 || ry1 <= ry0)
+			continue;
+		int dx0 = MAX((int)floorf(rx0 * cw->factor) - 1, 0);
+		int dy0 = MAX((int)floorf(ry0 * cw->factor) - 1, 0);
+		int dx1 = MIN((int)ceilf(rx1 * cw->factor) + 1, cw->mini.width);
+		int dy1 = MIN((int)ceilf(ry1 * cw->factor) + 1, cw->mini.height);
+		if (dx1 <= dx0 || dy1 <= dy0)
+			continue;
 		XRectangle r = {
-			.x = rects[i].x * cw->factor,
-			.y = rects[i].y * cw->factor,
-			.width = rects[i].width * cw->factor,
-			.height = rects[i].height * cw->factor,
+			.x = dx0,
+			.y = dy0,
+			.width = dx1 - dx0,
+			.height = dy1 - dy0,
 		};
 		clientwin_repaint(cw, &r);
 	}
@@ -761,18 +848,22 @@ clientwin_refresh_mapped(ClientWin *cw) {
 	if (!cw->mode || !cw->destination)
 		return;
 
+	XTransform transform = cw->mainwin->transform;
+	transform.matrix[0][2] = XDoubleToFixed(cw->gtkframe_l);
+	transform.matrix[1][2] = XDoubleToFixed(cw->gtkframe_t);
+
 	if (cw->origin) {
 		free_damage(ps, &cw->damage);
 		cw->damage = XDamageCreate(ps->dpy, cw->src.window, XDamageReportDeltaRectangles);
 		if (cw->paneltype == WINTYPE_WINDOW)
-			XRenderSetPictureTransform(ps->dpy, cw->origin, &cw->mainwin->transform);
+			XRenderSetPictureTransform(ps->dpy, cw->origin, &transform);
 	}
 
 	if (cw->shadow) {
 		free_damage(ps, &cw->damage);
 		cw->damage = XDamageCreate(ps->dpy, cw->src.window, XDamageReportDeltaRectangles);
 		if (cw->paneltype == WINTYPE_WINDOW)
-			XRenderSetPictureTransform(ps->dpy, cw->shadow, &cw->mainwin->transform);
+			XRenderSetPictureTransform(ps->dpy, cw->shadow, &transform);
 	}
 
 	clientwin_render(cw);
@@ -823,7 +914,9 @@ childwin_focus(ClientWin *cw) {
 
 	if (ps->o.moveMouse)
 		XWarpPointer(ps->dpy, None, cw->wid_client,
-				0, 0, 0, 0, cw->src.width / 2, cw->src.height / 2);
+				0, 0, 0, 0,
+				cw->gtkframe_l + cw->src.width / 2,
+				cw->gtkframe_t + cw->src.height / 2);
 	XRaiseWindow(ps->dpy, cw->wid_client);
 	wm_activate_window(ps, cw->wid_client);
 	XFlush(ps->dpy);
@@ -834,7 +927,16 @@ clientwin_tooltip(ClientWin *cw) {
 	MainWin *mw = cw->mainwin;
 	session_t *ps = mw->ps;
 
-	if (cw->tooltip) {
+	if (!cw->tooltip)
+		return;
+
+	if (ps->o.tooltip_show == TOOLTIP_SHOW_NONE
+			|| (ps->o.tooltip_show == TOOLTIP_SHOW_FOCUSED && !cw->focused)) {
+		tooltip_unmap(cw->tooltip);
+		return;
+	}
+
+	{
 		int len = 0;
 		FcChar8 *label = NULL;
 

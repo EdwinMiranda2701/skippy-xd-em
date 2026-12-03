@@ -10,7 +10,11 @@
 static int
 lookup_status(const char *status) {
 	if (!strcmp(status, "sticky")) return 1;
+	if (!strcmp(status, "maximized_vert")) return 4;
+	if (!strcmp(status, "maximized_horz")) return 8;
 	if (!strcmp(status, "maximized")) return 12;
+	if (!strcmp(status, "minimized")) return 16;
+	if (!strcmp(status, "shaded")) return 32;
 	if (!strcmp(status, "float")) return -1;
 	return 0;
 }
@@ -24,10 +28,38 @@ test_statuses(void) {
 			&values, &count, &encoded));
 	assert(count == 3 && values[0] == 1 && values[1] == 12 && values[2] == -1);
 	assert((unsigned char)encoded[2] == 0xff);
+	assert(status_filter_matches(values, count, 1u, false));
+	assert(status_filter_matches(values, count, 12u, false));
+	assert(!status_filter_matches(values, count, 4u, false));
+	assert(status_filter_matches(values, count, 0u, true));
+	assert(!status_filter_matches(values, count, 16u, false));
 	free(values); free(encoded);
+
+	assert(parse_status_list("!minimized, !shaded", lookup_status,
+			&values, &count, &encoded));
+	assert(count == 2);
+	bool neg0 = false, neg1 = false;
+	assert(status_code_unpack((int)(signed char)encoded[0], &neg0) == 16 && neg0);
+	assert(status_code_unpack((int)(signed char)encoded[1], &neg1) == 32 && neg1);
+	assert(status_filter_matches(values, count, 0u, true));
+	assert(status_filter_matches(values, count, 12u, false));
+	assert(!status_filter_matches(values, count, 16u, false));
+	assert(!status_filter_matches(values, count, 32u, false));
+	free(values); free(encoded);
+
+	assert(parse_status_list("!float", lookup_status, &values, &count, &encoded));
+	assert(count == 1 && (signed char)encoded[0] == -2);
+	assert(!status_filter_matches(values, count, 0u, true));
+	assert(status_filter_matches(values, count, 4u, false));
+	free(values); free(encoded);
+
 	assert(!parse_status_list("sticky,,float", lookup_status,
 			&values, &count, &encoded));
 	assert(!parse_status_list("unknown", lookup_status,
+			&values, &count, &encoded));
+	assert(!parse_status_list("!", lookup_status,
+			&values, &count, &encoded));
+	assert(!parse_status_list("!!sticky", lookup_status,
 			&values, &count, &encoded));
 }
 
@@ -36,7 +68,16 @@ test_desktops(void) {
 	assert(desktop_filter_valid("0,2,-1"));
 	assert(desktop_filter_matches("0,2", 2));
 	assert(!desktop_filter_matches("0,2", 3));
+	assert(desktop_filter_valid("!0,!2"));
+	assert(!desktop_filter_matches("!0,!2", 0));
+	assert(desktop_filter_matches("!0,!2", 1));
+	assert(!desktop_filter_matches("!0,!2", 2));
+	assert(desktop_filter_matches("0,1,!1", 0));
+	assert(!desktop_filter_matches("0,1,!1", 1));
 	assert(!desktop_filter_valid(""));
+	assert(!desktop_filter_valid("!"));
+	assert(!desktop_filter_valid("!-1"));
+	assert(!desktop_filter_valid("!!0"));
 	assert(!desktop_filter_valid("1,"));
 	assert(!desktop_filter_valid("1,,2"));
 	assert(!desktop_filter_valid("one"));
@@ -53,6 +94,59 @@ test_desktops(void) {
 	name = desktop_name_at(malformed, sizeof(malformed) - 1u, 0);
 	assert(name && !strcmp(name, "0"));
 	free(name);
+}
+
+static void
+test_patterns_and_geometry(void) {
+	assert(pattern_filter_valid("firefox,!*private*"));
+	assert(!pattern_filter_valid(""));
+	assert(!pattern_filter_valid("!"));
+	assert(!pattern_filter_valid("!!firefox"));
+	assert(!pattern_filter_valid("firefox,"));
+	assert(!pattern_filter_valid(",firefox"));
+
+	/* Substring (no glob chars), glob (* and ?), literal * in text, UTF-8 ?, spaces, and negation */
+	assert(pattern_filter_matches("firefox", "Mozilla Firefox"));
+	assert(pattern_filter_matches("Visual Studio Code", "main.c - Visual Studio Code"));
+	assert(pattern_filter_matches("*firefox", "Mozilla Firefox"));
+	assert(!pattern_filter_matches("firefox*", "Mozilla Firefox"));
+	assert(pattern_filter_matches("v?m*", "VIM - Vi IMproved"));
+	assert(pattern_filter_matches("*a", "*ba"));
+	assert(pattern_filter_matches("a*b", "a*xb"));
+	assert(pattern_filter_matches("caf?", "caf\xc3\xa9"));
+	assert(!pattern_filter_matches("caf?", "caf\xc3\xa9s"));
+	assert(pattern_filter_matches("firefox,!*private*", "Mozilla Firefox"));
+	assert(!pattern_filter_matches("firefox,!*private*", "Mozilla Firefox (Private Browsing)"));
+	assert(pattern_filter_matches("!firefox", NULL));
+	assert(!pattern_filter_matches("firefox", NULL));
+
+	/* Status wire validation */
+	assert(status_code_valid(1) && status_code_valid(-1) && status_code_valid(-2) && status_code_valid(-18));
+	assert(!status_code_valid(0) && !status_code_valid(7) && !status_code_valid(-99));
+
+	/* Dual WM_CLASS (res_class + res_name) negation & NULL safety */
+	assert(class_filter_matches("firefox", "firefox", "Navigator"));
+	assert(class_filter_matches("navigator", "firefox", "Navigator"));
+	assert(!class_filter_matches("!firefox", "firefox", "Navigator"));
+	assert(!class_filter_matches("!navigator", "firefox", "Navigator"));
+	assert(class_filter_matches("!firefox", NULL, NULL));
+	assert(!class_filter_matches("firefox", NULL, NULL));
+	assert(class_filter_matches("*", NULL, NULL));
+
+	/* Off-screen nearest monitor selection (including extreme 32-bit coordinates) */
+	const rect_bounds_t mons[] = {
+		{ .x = 0, .y = 0, .width = 1920, .height = 1080 },
+		{ .x = 1920, .y = 0, .width = 2560, .height = 1440 },
+	};
+	assert(nearest_rect_index(mons, 2, -800, 200, 400, 300) == 0);
+	assert(nearest_rect_index(mons, 2, 5000, 500, 400, 300) == 1);
+	assert(nearest_rect_index(mons, 2, -32768, -32768, 100, 100) == 0);
+	const rect_bounds_t extreme[] = {
+		{ .x = 1000000000, .y = 1000000000, .width = 1, .height = 1 },
+		{ .x = 1100000000, .y = 1100000000, .width = 1, .height = 1 },
+	};
+	assert(nearest_rect_index(extreme, 2, -2000000000, -2000000000, 0, 0) == 0);
+	assert(nearest_rect_index(NULL, 0, 0, 0, 100, 100) == -1);
 }
 
 static void
@@ -123,6 +217,7 @@ test_fifo_drain(void) {
 int main(void) {
 	test_statuses();
 	test_desktops();
+	test_patterns_and_geometry();
 	test_fifo();
 	test_fifo_drain();
 	return 0;

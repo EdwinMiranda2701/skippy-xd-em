@@ -44,7 +44,8 @@ extern Atom
 	_NET_CURRENT_DESKTOP,
 
 	// Other atoms
-	KWM_WIN_ICON;
+	KWM_WIN_ICON,
+	_GTK_FRAME_EXTENTS;
 
 /// Structure representing Window property value.
 typedef struct {
@@ -61,7 +62,6 @@ typedef struct {
 
 void wm_get_atoms(session_t *ps);
 int wm_get_status(const char *status);
-Atom status2atom(int status);
 
 bool wm_check_netwm(session_t *ps);
 bool wm_check_gnome(session_t *ps);

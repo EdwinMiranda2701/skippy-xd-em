@@ -37,6 +37,8 @@ struct _clientwin_t {
 	client_disp_mode_t mode;
 	Window wid_client;
 	SkippyWindow src, src0;
+	/* Client-side shadow margins cropped via _GTK_FRAME_EXTENTS */
+	int gtkframe_l, gtkframe_t;
 	bool redirected;
 	Pixmap cpixmap;
 	pictw_t *pict_filled;

@@ -1104,19 +1104,37 @@ init_layout_all_monitors(MainWin *mw, enum layoutmode layout, Window leader)
 	XineramaScreenInfo *saved_active = mw->xin_active;
 
 	// Partition windows per monitor with pure arithmetic intersection.
-	// Windows that span monitors land in every monitor they overlap, matching
-	// the behaviour of the previous per-monitor clientwin_filter_func pass.
+	// Windows that span monitors land in every monitor they overlap, while
+	// completely off-screen windows fall back to their nearest monitor.
+	rect_bounds_t *mon_rects = allocchk(
+			malloc((size_t)mw->xin_screens * sizeof(*mon_rects)));
+	for (int i = 0; i < mw->xin_screens; i++) {
+		mon_rects[i].x = mw->xin_info[i].x_org;
+		mon_rects[i].y = mw->xin_info[i].y_org;
+		mon_rects[i].width = mw->xin_info[i].width;
+		mon_rects[i].height = mw->xin_info[i].height;
+	}
+
 	foreach_dlist (mw->clientondesktop) {
 		ClientWin *cw = iter->data;
+		bool placed = false;
 		for (int i = 0; i < mw->xin_screens; i++) {
 			XineramaScreenInfo *s = &mw->xin_info[i];
 			if (INTERSECTS(
 					cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height,
 					s->x_org, s->y_org, s->width, s->height)) {
 				mons[i].windows = dlist_add(mons[i].windows, cw);
+				placed = true;
 			}
 		}
+		if (!placed) {
+			int best = nearest_rect_index(mon_rects, (size_t)mw->xin_screens,
+					cw->src0.x, cw->src0.y, cw->src0.width, cw->src0.height);
+			if (best >= 0)
+				mons[best].windows = dlist_add(mons[best].windows, cw);
+		}
 	}
+	free(mon_rects);
 
 	// Pass 1: layout each monitor's windows in its own logical pixel space
 	// and accumulate the smallest per-monitor fit factor as a single global
@@ -1330,11 +1348,8 @@ init_paging_layout(MainWin *mw, enum layoutmode layout, Window leader)
 			clientwin_prepmove(cw);
 			clientwin_move(cw, mw->multiplier, mw->xoff, mw->yoff, 1);
 
-			if (mw->ps->o.tooltip_show) {
-				if (cw->tooltip)
-					tooltip_destroy(cw->tooltip);
+			if (mw->ps->o.tooltip_show && !cw->tooltip)
 				cw->tooltip = tooltip_create(cw->mainwin);
-			}
 
 			if (!mw->dminis)
 				mw->dminis = dlist_add(NULL, cw);
@@ -2160,7 +2175,9 @@ mainloop(session_t *ps, bool activate_on_start) {
 							clientwin_update2(cw);
 							desktopwin_map(cw);
 						}
-						if (ps->o.tooltip_show)
+						if (ps->o.tooltip_show == TOOLTIP_SHOW_FOCUSED)
+							clientwin_tooltip(cw);
+						else if (ps->o.tooltip_show)
 							tooltip_draw(cw->tooltip,
 									ps->o.multiselect? cw->multiselect: cw->focused);
 						cw->damaged = false;
@@ -2330,19 +2347,25 @@ mainloop(session_t *ps, bool activate_on_start) {
 							// per param. Use == so future tag values needn't be
 							// constrained to disjoint power-of-2 bits.
 							if (param[i] == PIPEPRM_WM_CLASS) {
-								if (ps->o.wm_class)
+								if (pattern_filter_valid(str[i])) {
 									free(ps->o.wm_class);
-								ps->o.wm_class = mstrdup(str[i]);
-								printfdf(false, "(): receiving new wm_class=%s",
-										ps->o.wm_class);
+									ps->o.wm_class = mstrdup(str[i]);
+									printfdf(false, "(): receiving new wm_class=%s",
+											ps->o.wm_class);
+								} else {
+									printfef(true, "(): ignored invalid wm_class filter from FIFO");
+								}
 							}
 
 							if (param[i] == PIPEPRM_WM_TITLE) {
-								if (ps->o.wm_title)
+								if (pattern_filter_valid(str[i])) {
 									free(ps->o.wm_title);
-								ps->o.wm_title = mstrdup(str[i]);
-								printfdf(false, "(): receiving new wm_title=%s",
-										ps->o.wm_title);
+									ps->o.wm_title = mstrdup(str[i]);
+									printfdf(false, "(): receiving new wm_title=%s",
+											ps->o.wm_title);
+								} else {
+									printfef(true, "(): ignored invalid wm_title filter from FIFO");
+								}
 							}
 
 							if (param[i] == PIPEPRM_PIVOTING) {
@@ -2352,15 +2375,23 @@ mainloop(session_t *ps, bool activate_on_start) {
 							}
 
 							if (param[i] == PIPEPRM_WM_STATUS) {
-								if (ps->o.wm_status) {
+								size_t count = strlen(str[i]);
+								bool valid_codes = count > 0 && count <= (size_t)INT_MAX;
+								for (size_t j = 0; valid_codes && j < count; j++) {
+									if (!status_code_valid((int)(signed char)str[i][j]))
+										valid_codes = false;
+								}
+								if (valid_codes) {
 									free(ps->o.wm_status);
 									free(ps->o.wm_status_str);
+									ps->o.wm_status_str = mstrdup(str[i]);
+									ps->o.wm_status_count = (int)count;
+									ps->o.wm_status = allocchk(malloc(count * sizeof(int)));
+									for (size_t j = 0; j < count; j++)
+										ps->o.wm_status[j] = (int)(signed char)ps->o.wm_status_str[j];
+								} else {
+									printfef(true, "(): ignored invalid wm_status filter from FIFO");
 								}
-								ps->o.wm_status_str = mstrdup(str[i]);
-								ps->o.wm_status_count = strlen(ps->o.wm_status_str);
-								ps->o.wm_status = malloc(ps->o.wm_status_count * sizeof(int));
-								for (int j=0; j<ps->o.wm_status_count; j++)
-									ps->o.wm_status[j] = ps->o.wm_status_str[j];
 							}
 
 							if (param[i] == PIPEPRM_DESKTOPS) {
@@ -2546,13 +2577,12 @@ show_help() {
 			"\n"
 			"  --multi-select      - select multiple windows and return all IDs.\n"
 			"\n"
-			"  --wm-class          - display only windows of specific class.\n"
-			"  --wm-title          - display only windows of specific title.\n"
-			"  --wm-status         - display only windows with specified status:\n"
+			"  --wm-class          - display only windows matching class (',' OR, '!' NOT, '*'/'?' glob).\n"
+			"  --wm-title          - display only windows matching title (',' OR, '!' NOT, '*'/'?' glob).\n"
+			"  --wm-status         - display only windows matching status (',' OR, '!' NOT):\n"
 			"                          sticky, shaded, minimized, float,\n"
 			"                          maximized_vert, maximized_horz, maximized\n"
-			"  --desktop           - display only windows on specific virtual desktops.\n"
-			"                          use '-1' to show windows from all desktops.\n"
+			"  --desktop           - display only windows on desktops (',' OR, '!' NOT, '-1' all).\n"
 			"\n"
 			"  --toggle            - activate via toggle mode.\n"
 			"  --pivot             - activate via pivot mode with specified pivot key.\n"
@@ -2819,34 +2849,30 @@ parse_args(session_t *ps, int argc, char **argv, bool first_pass) {
 				ps->o.multiselect = true;
 				break;
 			case OPT_WM_CLASS:
-				if (ps->o.wm_class == NULL)
+				if (!pattern_filter_valid(optarg)) {
+					printfef(true, "(): invalid --wm-class filter \"%s\"", optarg);
+					exit(RET_BADARG);
+				}
+				if (ps->o.wm_class == NULL) {
 					ps->o.wm_class = mstrdup(optarg);
-				else {
-					char* newclass = malloc(
-							(strlen(ps->o.wm_class) + strlen(optarg) + 3)*sizeof(char));
-					newclass[0] = '('; newclass[1] = '\0';
-					strcat(newclass, ps->o.wm_class);
-					strcat(newclass, ",");
-					strcat(newclass, optarg);
-					strcat(newclass, ")");
+				} else {
+					char *joined = mstrjoin3(ps->o.wm_class, ",", optarg);
 					free(ps->o.wm_class);
-					ps->o.wm_class = newclass;
+					ps->o.wm_class = joined;
 				}
 				printfdf(false, "(): --wm-class=%s", ps->o.wm_class);
 				break;
 			case OPT_WM_TITLE:
-				if (ps->o.wm_title == NULL)
+				if (!pattern_filter_valid(optarg)) {
+					printfef(true, "(): invalid --wm-title filter \"%s\"", optarg);
+					exit(RET_BADARG);
+				}
+				if (ps->o.wm_title == NULL) {
 					ps->o.wm_title = mstrdup(optarg);
-				else {
-					char* newtitle = malloc(
-							(strlen(ps->o.wm_title) + strlen(optarg) + 3)*sizeof(char));
-					newtitle[0] = '('; newtitle[1] = '\0';
-					strcat(newtitle, ps->o.wm_title);
-					strcat(newtitle, ",");
-					strcat(newtitle, optarg);
-					strcat(newtitle, ")");
+				} else {
+					char *joined = mstrjoin3(ps->o.wm_title, ",", optarg);
 					free(ps->o.wm_title);
-					ps->o.wm_title = newtitle;
+					ps->o.wm_title = joined;
 				}
 				printfdf(false, "(): --wm-title=%s", ps->o.wm_title);
 				break;
@@ -3214,17 +3240,67 @@ load_config_file(session_t *ps)
 		ps->o.updatetooltip |= update_and_flag(config, "label", "textOutline", "black", &ps->o.tooltip_textOutline);
 		ps->o.updatetooltip |= update_and_flag(config, "label", "font", "fixed-11:weight=bold", &ps->o.tooltip_font);
 	}
-    config_get_bool_wrap(config, "label", "show", &ps->o.tooltip_show);
 	{
+		int old_show = ps->o.tooltip_show;
+		const char *show_str = config_get(config, "label", "show", NULL);
+		if (show_str) {
+			if (strcasecmp(show_str, "true") == 0 || strcasecmp(show_str, "all") == 0) {
+				ps->o.tooltip_show = TOOLTIP_SHOW_ALL;
+			} else if (strcasecmp(show_str, "false") == 0 || strcasecmp(show_str, "none") == 0) {
+				ps->o.tooltip_show = TOOLTIP_SHOW_NONE;
+			} else if (strcasecmp(show_str, "focused") == 0) {
+				ps->o.tooltip_show = TOOLTIP_SHOW_FOCUSED;
+			} else {
+				printfef(true, "(): invalid [label] show=\"%s\" (expected true/false/all/focused/none), defaulting to all",
+						show_str);
+				ps->o.tooltip_show = TOOLTIP_SHOW_ALL;
+			}
+		} else {
+			ps->o.tooltip_show = TOOLTIP_SHOW_ALL;
+		}
+		if (old_show != ps->o.tooltip_show)
+			ps->o.updatetooltip = true;
+	}
+	{
+		int old_opt = ps->o.tooltip_option;
 		const char* tooltipoption = config_get(config, "label", "option", "windowClass");
 		if (strcmp(tooltipoption, "windowTitle") == 0)
 			ps->o.tooltip_option = 0;
 		else
 			ps->o.tooltip_option = 1;
+		if (old_opt != ps->o.tooltip_option)
+			ps->o.updatetooltip = true;
 	}
-    config_get_int_wrap(config, "label", "offsetX", &ps->o.tooltip_offsetX, INT_MIN, INT_MAX);
-    config_get_int_wrap(config, "label", "offsetY", &ps->o.tooltip_offsetY, INT_MIN, INT_MAX);
-    config_get_double_wrap(config, "label", "width", &ps->o.tooltip_width, 0.0, 1.0);
+	{
+		int old_pos = ps->o.tooltip_position;
+		const char *pos_str = config_get(config, "label", "position", "bottom");
+		if (strcasecmp(pos_str, "bottom") == 0) {
+			ps->o.tooltip_position = TOOLTIP_POS_BOTTOM;
+		} else if (strcasecmp(pos_str, "mid") == 0) {
+			ps->o.tooltip_position = TOOLTIP_POS_MID;
+		} else if (strcasecmp(pos_str, "top") == 0) {
+			ps->o.tooltip_position = TOOLTIP_POS_TOP;
+		} else {
+			printfef(true, "(): invalid [label] position=\"%s\" (expected top/mid/bottom), defaulting to bottom",
+					pos_str);
+			ps->o.tooltip_position = TOOLTIP_POS_BOTTOM;
+		}
+		if (old_pos != ps->o.tooltip_position)
+			ps->o.updatetooltip = true;
+	}
+	{
+		int old_pad = ps->o.tooltip_padding;
+		int old_ox = ps->o.tooltip_offsetX;
+		int old_oy = ps->o.tooltip_offsetY;
+		double old_w = ps->o.tooltip_width;
+		config_get_int_wrap(config, "label", "padding", &ps->o.tooltip_padding, 0, 128);
+		config_get_int_wrap(config, "label", "offsetX", &ps->o.tooltip_offsetX, INT_MIN, INT_MAX);
+		config_get_int_wrap(config, "label", "offsetY", &ps->o.tooltip_offsetY, INT_MIN, INT_MAX);
+		config_get_double_wrap(config, "label", "width", &ps->o.tooltip_width, 0.0, 1.0);
+		if (old_pad != ps->o.tooltip_padding || old_ox != ps->o.tooltip_offsetX
+				|| old_oy != ps->o.tooltip_offsetY || old_w != ps->o.tooltip_width)
+			ps->o.updatetooltip = true;
+	}
 	{
 		int old_value = ps->o.tooltip_opacity;
 		config_get_int_wrap(config, "label", "opacity", &ps->o.tooltip_opacity, 0, 256);

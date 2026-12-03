@@ -44,7 +44,8 @@ Atom
 	_NET_CURRENT_DESKTOP,
 
 	// Other atoms
-	KWM_WIN_ICON;
+	KWM_WIN_ICON,
+	_GTK_FRAME_EXTENTS;
 
 static Atom
 	/* Generic atoms */
@@ -157,6 +158,7 @@ wm_get_atoms(session_t *ps) {
 	T_GETATOM(_NET_WM_ICON);
 
 	T_GETATOM(KWM_WIN_ICON);
+	T_GETATOM(_GTK_FRAME_EXTENTS);
 
 	T_GETATOM(_WIN_SUPPORTING_WM_CHECK);
 	T_GETATOM(_WIN_WORKSPACE);
@@ -166,76 +168,6 @@ wm_get_atoms(session_t *ps) {
 	T_GETATOM(_WIN_STATE);
 	T_GETATOM(_WIN_HINTS);
 #undef T_GETATOM
-}
-
-static bool
-contains_ci(const char *s, const char *sub) {
-	if (!*sub) return true;
-	for (; *s; s++) {
-		const char *a = s, *b = sub;
-		while (*a && *b &&
-				tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
-			a++;
-			b++;
-		}
-		if (!*b) return true;
-	}
-	return false;
-}
-
-static bool
-eval(const char *subexpr, const char *text, const char **next) {
-	const char *p = subexpr;
-	bool result = true;
-
-	while (*p && *p != ')') {
-		bool negate = false;
-		bool value;
-
-		while (*p && isspace((unsigned char)*p)) p++;
-
-		if (*p == '!') {
-			negate = true;
-			p++;
-		}
-
-		if (*p == '(') {
-			p++;
-			value = eval(p, text, &p);
-		}
-		else {
-			char buf[256];
-			size_t i = 0;
-			while (*p && !isspace((unsigned char)*p)
-					&& *p != ',' && *p != ')' && i < sizeof(buf)-1)
-				buf[i++] = *p++;
-			buf[i] = '\0';
-			value = (i>0) && contains_ci(text, buf);
-		}
-
-		if (negate) value = !value;
-		result &= value;
-
-		while (*p && isspace((unsigned char)*p)) p++;
-
-		if (*p == ',') {
-			bool or_result = result;
-			while (*p == ',') {
-				p++;
-				or_result |= eval(p, text, &p);
-			}
-			if (next) *next = p;
-			return or_result;
-		}
-	}
-
-	if (next) *next = p;
-	return result;
-}
-
-static bool
-match_expr(const char *expr, const char *text) {
-	return eval(expr, text, NULL);
 }
 
 int wm_get_status(const char *status) {
@@ -261,27 +193,6 @@ int wm_get_status(const char *status) {
 		return -1;
 	}
 	return 0;
-}
-
-Atom status2atom(int status) {
-	switch (status) {
-		case WIN_STATE_STICKY:
-			return _NET_WM_STATE_STICKY;
-		case WIN_STATE_SHADED:
-			return _NET_WM_STATE_SHADED;
-		case WIN_STATE_HIDDEN:
-			return _NET_WM_STATE_HIDDEN;
-		case WIN_STATE_MAXIMIZED_VERT:
-			return _NET_WM_STATE_MAXIMIZED_VERT;
-		case WIN_STATE_MAXIMIZED_HORIZ:
-			return _NET_WM_STATE_MAXIMIZED_HORZ;
-		case WIN_STATE_MAXIMIZED_VERT | WIN_STATE_MAXIMIZED_HORIZ:
-			return _NET_WM_STATE_MAXIMIZED_VERT + _NET_WM_STATE_MAXIMIZED_HORZ;
-		case -1:
-			return -1;
-		default:
-			return 0;
-	}
 }
 
 bool
@@ -867,64 +778,39 @@ wm_validate_window(session_t *ps, Window wid) {
 	}
 
 	if (ps->o.wm_status_count > 0) {
-		bool statusfilter = false;
-		bool maxvert = false;
-		bool maxhorz = false;
-		bool filtering4float = false, floating = true;
-		bool filtering4max = false;
+		unsigned int state_mask = 0;
+		bool is_floating = true;
 		if (WMPSN_EWMH == ps->wmpsn) {
 			winprop_t prop = wid_get_prop(ps, wid, _NET_WM_STATE, 8192, XA_ATOM, 32);
-			for (int i = 0; i < prop.nitems; i++) {
-				long v = prop.data32[i];
-				maxvert |= v == _NET_WM_STATE_MAXIMIZED_VERT;
-				maxhorz |= v == _NET_WM_STATE_MAXIMIZED_HORZ;
-
-				for (int j=0; j<ps->o.wm_status_count && !statusfilter; j++) {
-					if (status2atom(ps->o.wm_status[j]) ==
-							(_NET_WM_STATE_MAXIMIZED_VERT + _NET_WM_STATE_MAXIMIZED_HORZ)) {
-						filtering4max = true;
-					}
-					else {
-						statusfilter = v == status2atom(ps->o.wm_status[j]);
-					}
-				}
-			}
-			if (prop.nitems == 0) {
-				floating = true;
-				for (int j=0; j<ps->o.wm_status_count && !statusfilter; j++) {
-					if (ps->o.wm_status[j] == -1)
-						filtering4float = true;
+			if (prop.format == 32 && prop.data32) {
+				is_floating = (prop.nitems == 0);
+				for (unsigned long i = 0; i < prop.nitems; i++) {
+					Atom v = (Atom) prop.data32[i];
+					if (v == _NET_WM_STATE_STICKY)
+						state_mask |= WIN_STATE_STICKY;
+					if (v == _NET_WM_STATE_SHADED)
+						state_mask |= WIN_STATE_SHADED;
+					if (v == _NET_WM_STATE_HIDDEN)
+						state_mask |= WIN_STATE_HIDDEN;
+					if (v == _NET_WM_STATE_MAXIMIZED_VERT)
+						state_mask |= WIN_STATE_MAXIMIZED_VERT;
+					if (v == _NET_WM_STATE_MAXIMIZED_HORZ)
+						state_mask |= WIN_STATE_MAXIMIZED_HORIZ;
 				}
 			}
 			free_winprop(&prop);
 		}
 		else if (WMPSN_GNOME == ps->wmpsn) {
 			winprop_t prop = wid_get_prop(ps, wid, _WIN_STATE, 1, XA_CARDINAL, 0);
-			maxvert |= (winprop_get_int(&prop) & _NET_WM_STATE_MAXIMIZED_VERT);
-			maxhorz |= (winprop_get_int(&prop) & _NET_WM_STATE_MAXIMIZED_HORZ);
-
-			for (int i=0; i<ps->o.wm_status_count && !statusfilter; i++) {
-				if (status2atom(ps->o.wm_status[i]) ==
-						(WIN_STATE_MAXIMIZED_VERT | WIN_STATE_MAXIMIZED_HORIZ)) {
-					filtering4max = true;
-				}
-				else if (ps->o.wm_status[i] == -1) {
-					filtering4float = true;
-				}
-				else {
-					statusfilter = (winprop_get_int(&prop) & ps->o.wm_status[i])
-							== ps->o.wm_status[i];
-					floating = false;
-				}
-			}
+			long raw = winprop_get_int(&prop);
+			state_mask = (unsigned int)(raw & (WIN_STATE_STICKY | WIN_STATE_SHADED
+					| WIN_STATE_HIDDEN | WIN_STATE_MAXIMIZED_VERT | WIN_STATE_MAXIMIZED_HORIZ));
+			is_floating = (raw == 0);
 			free_winprop(&prop);
 		}
 
-		if (filtering4max)
-			statusfilter |= maxvert && maxhorz;
-		if (filtering4float)
-			statusfilter |= floating;
-		if (!statusfilter)
+		if (!status_filter_matches(ps->o.wm_status, (size_t)ps->o.wm_status_count,
+					state_mask, is_floating))
 			return false;
 	}
 
@@ -934,13 +820,12 @@ wm_validate_window(session_t *ps, Window wid) {
 		if (hints) {
 			hints->res_name = NULL;
 			hints->res_class = NULL;
-			if (XGetClassHint(ps->dpy, wid, hints)) {
-				bool regmatch_class = hints->res_class &&
-						match_expr(ps->o.wm_class, hints->res_class);
-				bool regmatch_name = hints->res_name &&
-						match_expr(ps->o.wm_class, hints->res_name);
-				matched = regmatch_class || regmatch_name;
+			if (!XGetClassHint(ps->dpy, wid, hints)) {
+				hints->res_name = NULL;
+				hints->res_class = NULL;
 			}
+			matched = class_filter_matches(ps->o.wm_class,
+					hints->res_class, hints->res_name);
 
 			if (hints->res_name)
 				XFree(hints->res_name);
@@ -954,8 +839,8 @@ wm_validate_window(session_t *ps, Window wid) {
 
 	if (ps->o.wm_title) {
 		FcChar8 *win_title = wm_get_window_title(ps, wid, NULL);
-		bool matched = win_title &&
-				match_expr(ps->o.wm_title, (char *)win_title);
+		bool matched = pattern_filter_matches(ps->o.wm_title,
+				win_title ? (const char *)win_title : "");
 		free(win_title);
 		if (!matched)
 			return false;

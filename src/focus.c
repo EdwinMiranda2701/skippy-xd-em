@@ -20,18 +20,17 @@
 #include "skippy.h"
 
 typedef float (*dist_func)(SkippyWindow *, SkippyWindow *);
-typedef int (*match_func)(dlist *, SkippyWindow *);
 
 /**
  * @brief Focus the mini window of a client window.
  */
 static void
-focus_miniw_dir(ClientWin *cw, match_func match, dist_func func) {
+focus_miniw_dir(ClientWin *cw, dlist_match_func match, dist_func func) {
 	float diff = 0.0;
 	ClientWin *candidate = NULL;
 	session_t * const ps = cw->mainwin->ps;
 
-	dlist *candidates = dlist_first(dlist_find_all(cw->mainwin->focuslist, (dlist_match_func) match, &cw->mini));
+	dlist *candidates = dlist_first(dlist_find_all(cw->mainwin->focuslist, match, &cw->mini));
 	if (!candidates) return;
 
 	foreach_dlist (candidates) {
@@ -53,23 +52,22 @@ focus_miniw_dir(ClientWin *cw, match_func match, dist_func func) {
 
 #define HALF_H(w) (w->x + (int)w->width / 2)
 #define HALF_V(w) (w->y + (int)w->height / 2)
-#define SQR(x) pow(x, 2)
 
 #define DISTFUNC(name, d_x, d_y) \
 static float name (SkippyWindow *a, SkippyWindow *b) \
-{ return sqrt(SQR(d_x) + SQR(d_y)); }
+{ float dx = (float)(d_x), dy = (float)(d_y); return hypotf(dx, dy); }
 
 #define QUALFUNC(name, expr) \
-static int name(dlist *l, SkippyWindow *b) \
-{ SkippyWindow *a = &((ClientWin*)l->data)->mini; return expr; }
+static int name(dlist *l, void *data) \
+{ SkippyWindow *a = &((ClientWin *)l->data)->mini; SkippyWindow *b = data; return expr; }
 
 #define FOCUSFUNC(name, qual, dist) \
 void name(ClientWin *cw) { focus_miniw_dir(cw, qual, dist); }
 
-DISTFUNC(dist_top_bottom, HALF_H(a) - HALF_H(b), a->y - b->y - (int)b->height)
-DISTFUNC(dist_bottom_top, HALF_H(a) - HALF_H(b), b->y - a->y - (int)a->height)
-DISTFUNC(dist_left_right, HALF_V(a) - HALF_V(b), a->x - b->x - (int)b->width)
-DISTFUNC(dist_right_left, HALF_V(a) - HALF_V(b), b->x - a->x - (int)a->width)
+DISTFUNC(dist_top_bottom, HALF_H(a) - HALF_H(b), (a->y - b->y - (int)b->height) * 2)
+DISTFUNC(dist_bottom_top, HALF_H(a) - HALF_H(b), (b->y - a->y - (int)a->height) * 2)
+DISTFUNC(dist_left_right, HALF_V(a) - HALF_V(b), (a->x - b->x - (int)b->width) * 2)
+DISTFUNC(dist_right_left, HALF_V(a) - HALF_V(b), (b->x - a->x - (int)a->width) * 2)
 
 QUALFUNC(win_above, a->y + a->height < b->y)
 QUALFUNC(win_below, b->y + b->height < a->y)

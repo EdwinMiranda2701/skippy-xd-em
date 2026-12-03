@@ -40,6 +40,11 @@ tooltip_destroy(Tooltip *tt)
 		             tt->mainwin->visual,
 		             tt->mainwin->colormap,
 		             &tt->background);
+	if(tt->backgroundHighlight.pixel != None)
+		XftColorFree(ps->dpy,
+		             tt->mainwin->visual,
+		             tt->mainwin->colormap,
+		             &tt->backgroundHighlight);
 	if(tt->border.pixel != None)
 		XftColorFree(ps->dpy,
 		             tt->mainwin->visual,
@@ -69,7 +74,10 @@ tooltip_create(MainWin *mw) {
 	tt->font = 0;
 	tt->draw = 0;
 	tt->text = 0;
-	tt->color.pixel = tt->background.pixel = tt->border.pixel = tt->outline.pixel = None;
+	tt->text_len = 0;
+	tt->mapped = false;
+	tt->color.pixel = tt->background.pixel = tt->backgroundHighlight.pixel =
+		tt->border.pixel = tt->outline.pixel = None;
 	
 	{
 		XSetWindowAttributes attr = {
@@ -177,7 +185,9 @@ void
 tooltip_map(Tooltip *tt, ClientWin *cw, const FcChar8 *text, size_t len)
 {
 	session_t * const ps = tt->mainwin->ps;
-	unsigned int max_width = cw->mini.width * ps->o.tooltip_width;
+	int pad = MAX(ps->o.tooltip_padding, 0);
+	int max_box_width = (int)(cw->mini.width * ps->o.tooltip_width);
+	int max_text_width = MAX(max_box_width - 8 - 2 * pad, 0);
 	FcChar8 *ptr;
 	if (!text || len > INT_MAX)
 		return;
@@ -185,12 +195,9 @@ tooltip_map(Tooltip *tt, ClientWin *cw, const FcChar8 *text, size_t len)
 	memcpy(copy, text, len);
 	copy[len] = '\0';
 
-	//if (tt->window)
-		//XUnmapWindow(ps->dpy, tt->window);
-	
 	XftTextExtentsUtf8(ps->dpy, tt->font, copy, (int)len, &tt->extents);
-	
-	while (tt->extents.width > max_width && len > 3) {
+
+	while (tt->extents.width > max_text_width && len > 3) {
 		ptr = copy + len - 1;
 		*ptr-- = '\0';
 		*ptr-- = '.';
@@ -200,15 +207,27 @@ tooltip_map(Tooltip *tt, ClientWin *cw, const FcChar8 *text, size_t len)
 		XftTextExtentsUtf8(ps->dpy, tt->font, copy, (int)len, &tt->extents);
 	}
 
-	tt->width = tt->extents.width + 8;
-	tt->height = tt->font_height + 5;
+	unsigned int new_w = (unsigned int)(tt->extents.width + 8 + 2 * pad);
+	unsigned int new_h = (unsigned int)(tt->font_height + 5 + 2 * pad);
+
+	if (tt->mapped && tt->width == new_w && tt->height == new_h
+			&& tt->text && tt->text_len == len && memcmp(tt->text, copy, len) == 0) {
+		tooltip_move(tt, cw);
+		XRaiseWindow(ps->dpy, tt->window);
+		free(copy);
+		return;
+	}
+
+	tt->width = new_w;
+	tt->height = new_h;
 	XResizeWindow(ps->dpy, tt->window, tt->width, tt->height);
 	tooltip_move(tt, cw);
-	
+
 	free(tt->text);
 	tt->text = copy;
 	tt->text_len = len;
-	
+	tt->mapped = true;
+
 	XMapWindow(ps->dpy, tt->window);
 	XRaiseWindow(ps->dpy, tt->window);
 }
@@ -220,19 +239,38 @@ tooltip_move(Tooltip *tt, ClientWin *cw) {
 	int x = ps->o.tooltip_offsetX,
 		y = ps->o.tooltip_offsetY;
 
-    x += cw->mini.x + cw->mini.width/2 - tt->width / 2;
-    y += cw->mini.y + cw->mini.height;
+	x += cw->mini.x + cw->mini.width / 2 - (int)tt->width / 2;
+	switch (ps->o.tooltip_position) {
+		case TOOLTIP_POS_TOP:
+			y += cw->mini.y - (int)tt->height;
+			break;
+		case TOOLTIP_POS_MID:
+			y += cw->mini.y + (cw->mini.height - (int)tt->height) / 2;
+			break;
+		case TOOLTIP_POS_BOTTOM:
+		default:
+			y += cw->mini.y + cw->mini.height;
+			break;
+	}
 
-	x = MIN(MAX(0, x), tt->mainwin->x + tt->mainwin->width - tt->width);
-	y = MIN(MAX(0, y), tt->mainwin->y + tt->mainwin->height - tt->height);
-	
+	int min_x = ps->o.pseudoTrans ? 0 : tt->mainwin->x;
+	int min_y = ps->o.pseudoTrans ? 0 : tt->mainwin->y;
+	int max_x = MAX(min_x, min_x + tt->mainwin->width - (int)tt->width);
+	int max_y = MAX(min_y, min_y + tt->mainwin->height - (int)tt->height);
+	x = MIN(MAX(min_x, x), max_x);
+	y = MIN(MAX(min_y, y), max_y);
+
 	XMoveWindow(tt->mainwin->ps->dpy, tt->window, x, y);
 }
 
 void
 tooltip_unmap(Tooltip *tt)
 {
-	XUnmapWindow(tt->mainwin->ps->dpy, tt->window);
+	if (!tt)
+		return;
+	if (tt->mapped)
+		XUnmapWindow(tt->mainwin->ps->dpy, tt->window);
+	tt->mapped = false;
 	if(tt->text)
 		free(tt->text);
 	tt->text = 0;
@@ -245,6 +283,9 @@ tooltip_draw(Tooltip *tt, bool focused)
 	if (!tt || !tt->text)
 		return;
 
+	session_t *ps = tt->mainwin->ps;
+	int pad = MAX(ps->o.tooltip_padding, 0);
+
 	XftDrawRect(tt->draw, &tt->border, 0, 0, tt->width, 1);
 	XftDrawRect(tt->draw, &tt->border, 0, 1, 1, tt->height - 2);
 	XftDrawRect(tt->draw, &tt->border, 0, tt->height - 1, tt->width, 1);
@@ -255,8 +296,8 @@ tooltip_draw(Tooltip *tt, bool focused)
 	else
 		XftDrawRect(tt->draw, &tt->background, 1, 1, tt->width - 2, tt->height - 2);
 
-	int base_x = 4;
-	int base_y = 1 + tt->extents.y + (tt->font_height - tt->extents.y)/2;
+	int base_x = 4 + pad;
+	int base_y = 1 + pad + tt->extents.y + (tt->font_height - tt->extents.y) / 2;
 
 	if (tt->outline.pixel != None) {
 		for (int dx = -1; dx <= 1; dx++) {

@@ -34,6 +34,7 @@ struct _Tooltip {
 	
 	FcChar8 *text;
 	size_t text_len;
+	bool mapped;
 };
 typedef struct _Tooltip Tooltip;
 

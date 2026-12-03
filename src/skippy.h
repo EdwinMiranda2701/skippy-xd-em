@@ -255,8 +255,10 @@ typedef struct {
 	bool panel_show_desktop;
 	bool desktopTinting;
 
-	bool tooltip_show;
+	int tooltip_show;
 	int tooltip_option;
+	int tooltip_position;
+	int tooltip_padding;
 	int tooltip_offsetX;
 	int tooltip_offsetY;
 	double tooltip_width;
@@ -344,8 +346,10 @@ typedef struct {
 	.panel_show_desktop = true, \
 	.desktopTinting = true, \
 \
-	.tooltip_show = true, \
+	.tooltip_show = 1, \
 	.tooltip_option = 1, \
+	.tooltip_position = 0, \
+	.tooltip_padding = 0, \
 	.tooltip_offsetX = 0, \
 	.tooltip_offsetY = -5, \
 	.tooltip_width = 0.8, \
@@ -360,6 +364,18 @@ typedef struct {
 	.enforceFocus = true, \
 	.pivotLockingTime = 0, \
 }
+
+enum tooltip_show_mode {
+	TOOLTIP_SHOW_NONE = 0,
+	TOOLTIP_SHOW_ALL = 1,
+	TOOLTIP_SHOW_FOCUSED = 2,
+};
+
+enum tooltip_pos_mode {
+	TOOLTIP_POS_BOTTOM = 0,
+	TOOLTIP_POS_MID = 1,
+	TOOLTIP_POS_TOP = 2,
+};
 
 /// @brief X information structure.
 typedef struct {

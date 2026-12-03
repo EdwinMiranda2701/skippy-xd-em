@@ -215,9 +215,34 @@ mainwin_reload(session_t *ps, MainWin *mw) {
 	if (ps->o.updatetooltip) {
 		foreach_dlist (mw->clients) {
 			ClientWin *cw = (ClientWin *) iter->data;
-			if (cw->tooltip)
+			if (cw->tooltip) {
 				tooltip_destroy(cw->tooltip);
-			cw->tooltip = tooltip_create(cw->mainwin);
+				cw->tooltip = NULL;
+			}
+			if (ps->o.tooltip_show != TOOLTIP_SHOW_NONE)
+				cw->tooltip = tooltip_create(cw->mainwin);
+		}
+		foreach_dlist (mw->dminis) {
+			ClientWin *cw = (ClientWin *) iter->data;
+			if (cw->tooltip) {
+				tooltip_destroy(cw->tooltip);
+				cw->tooltip = NULL;
+			}
+			if (ps->o.tooltip_show != TOOLTIP_SHOW_NONE)
+				cw->tooltip = tooltip_create(cw->mainwin);
+		}
+		if (mw->mapped && ps->o.tooltip_show != TOOLTIP_SHOW_NONE) {
+			if (ps->o.mode == PROGMODE_PAGING) {
+				foreach_dlist (mw->dminis) {
+					clientwin_tooltip((ClientWin *) iter->data);
+				}
+			} else {
+				foreach_dlist (mw->clientondesktop) {
+					ClientWin *cw = (ClientWin *) iter->data;
+					if (cw->paneltype == WINTYPE_WINDOW)
+						clientwin_tooltip(cw);
+				}
+			}
 		}
 		ps->o.updatetooltip = false;
 	}
